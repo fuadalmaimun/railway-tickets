@@ -13,17 +13,30 @@ Read these before any task, in order:
 3. `docs/ARCHITECTURE.md` — confirmed stack, system design, data model, deployment, security boundaries.
 4. `docs/design.md` — API contract and business-flow notes. Its storage section (§2) and deployment notes (§5) are **superseded** by `ARCHITECTURE.md` (MongoDB, not PostgreSQL/Prisma).
 
+Read as needed (companions, **not** new approval; pending items inside stay pending; they do not override 1–4):
+
+- `docs/DATABASE.md` — MongoDB Atlas + Mongoose schema; pinned names/enums; contradictions §24; unresolved §25.
+- `docs/API.md` — REST contract companion to `design.md` §4; pinned codes; unresolved §21; contradictions §22.
+- `docs/openapi.yaml` — OpenAPI 3.1 mirror of `docs/API.md` (no application code).
+- `docs/ACCEPTANCE-CRITERIA.md` — Given-When-Then acceptance criteria; pending register; non-goals.
+- `docs/planning/` — `EPICS.md`, `TASK-BREAKDOWN.md`, `MILESTONES.md`, `PROJECT-TIMELINE.md`, `DEPENDENCIES.md`. **Planning only; estimates are not commitments; no rules added.**
+
+Source-of-truth ordering: `docs/requirements.md` (what; binding) → `docs/USER-JOURNEY.md` → `docs/ARCHITECTURE.md` → `docs/design.md` §4 + `docs/DATABASE.md` + `docs/API.md`/`docs/openapi.yaml` → `docs/ACCEPTANCE-CRITERIA.md`. `AGENTS.md` governs **how**.
+
+**Current state (verified).** **No application code.** No `package.json`, no lockfile, no `README`, no `apps/`/`src/`/`packages/`, no CI, no `.gitignore`, no other instruction files, no `opencode.json`/`.opencode`. No `lint`/`typecheck`/`test`/`build`/`db:*` commands are defined; per §10 say so instead of guessing. The only runnable targets are documentation checks you run explicitly. `docs/ARCHITECTURE.md` §12/§13 (monorepo `apps/web`+`apps/api`, scripts `dev/build/lint/typecheck/test/db:indexes/db:seed`, `pnpm`) is a **proposal** (`AD-1`, etc.), not yet scaffolded; do not treat those commands as existing.
+
 Stack: Next.js + TypeScript, Express + TypeScript, MongoDB Atlas + Mongoose, Tailwind CSS + shadcn/ui, Vercel, SSLCommerz, Resend.
 
 MVP in one line: passengers search departures, select specific seats, pay via SSLCommerz, and get a Resend confirmation email. Roles: `passenger`, `operator`, `admin`. Max 100 seats per scheduled departure, one seat class.
 
 Hard non-goals: no cancellation, no automatic refunds, no refund dashboard, no waitlist, no seat classes, no per-person ticket limit. Do not implement, scaffold, or prepare for these.
 
-Pending business decisions are listed in `docs/design.md` §1 and `docs/USER-JOURNEY.md` §6. Ask; never guess.
+Pending business decisions are listed in `docs/design.md` §1 and `docs/USER-JOURNEY.md` §6. Ask; never guess. (Also tracked, not decided: `docs/ARCHITECTURE.md` `AD-*` proposals + `AR-*` pending, `docs/DATABASE.md` §24–25, `docs/API.md` §21–22, `docs/ACCEPTANCE-CRITERIA.md` pending register; contradictions reported, not silently resolved. Only **A2 + A3** are resolved.)
 
 ## 1. Read before you work
 
-- Read the relevant docs first: `README`, `docs/`, architecture and ADRs, requirements, domain/business rules, API contracts, schemas/migrations, and existing tests for the area you are touching.
+- Read the relevant docs first: `README`, `docs/`, architecture and ADRs, requirements, domain/business rules, API contracts, schemas/migrations, and existing tests for the area you are touching. (Currently no `README`, no app code, no tests, no migrations; `docs/` is the source.)
+- Read existing instruction files before working: `AGENTS.md` (this contract). No `CLAUDE.md`, `.cursor/rules`, `.cursorrules`, `.github/copilot-instructions.md`, or repo-local `opencode.json` currently exist; do not assume other rules.
 - Read the code you are about to change, plus its callers and tests. Do not edit blind.
 - If required documentation is missing, contradictory, or does not cover the task, ask. Do not fill gaps with assumptions.
 
@@ -89,11 +102,12 @@ These are the highest-priority constraints. When in doubt, choose correctness ov
 
 - Update docs when behavior, APIs, schemas, configuration, or decisions change.
 - Record significant architectural decisions (ADRs) and keep them consistent with the code.
-- Keep examples and contracts accurate; do not document behavior that is not implemented.
+- Keep examples and contracts accurate; do not document behavior that is not implemented. (`docs/DATABASE.md`, `docs/API.md`, `docs/openapi.yaml`, `docs/ACCEPTANCE-CRITERIA.md`, `docs/planning/*`, `docs/ARCHITECTURE.md` are documentation only; no application code.)
+- Keep `AGENTS.md` compact; do not add generic advice; only high-signal repo-specific rules.
 
 ## 10. Verification and reporting
 
-Before claiming completion, run the project's own checks (typecheck, lint, tests, build) and confirm the output. If a command or script is not defined, say so instead of guessing.
+Before claiming completion, run the project's own checks (typecheck, lint, tests, build) and confirm the output. If a command or script is not defined, say so instead of guessing. **Currently no `package.json`, no app code, no `lint`/`typecheck`/`test`/`build`/`db:*`, no `README`, no CI; nothing to run; say so. Do not invent commands. `docs/planning/` time estimates are not commitments; no checks are defined there.**
 
 Report back with:
 
