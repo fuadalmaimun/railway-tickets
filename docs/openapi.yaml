@@ -1,0 +1,1586 @@
+openapi: 3.1.0
+info:
+  title: Railway Ticket Booking API
+  version: 0.1.0
+  summary: MVP REST API contract (design document; no application code)
+  description: |
+    OpenAPI 3.1 contract for the **railway-ticket-express** MVP, companion to `docs/API.md`.
+
+    **Status:** design document. No application code exists; nothing here is implemented.
+    **Stack:** Node.js + Express + TypeScript; **MongoDB Atlas + Mongoose**; **SSLCommerz** (sandbox, replaceable provider); **Resend**.
+    **Base path:** `/api`. **JSON only** (IPN `application/x-www-form-urlencoded`). **HTTPS**.
+
+    **Sources / precedence:** `docs/requirements.md` (binding) > `docs/USER-JOURNEY.md` > `docs/ARCHITECTURE.md` > `docs/design.md` §4 (**REST baseline**) + `docs/DATABASE.md` (approved schema) + `AGENTS.md`.
+    Baseline endpoints originate in `docs/design.md` §4; storage in `docs/DATABASE.md`; nothing approved removed; **nothing invented**.
+
+    **Only A2 (10-min hold) + A3 (`MANUAL_REVIEW`) are resolved.** Pending items (`docs/design.md` §1 A1,A4–A13; `docs/USER-JOURNEY.md` §6 U1–U8; `docs/ARCHITECTURE.md` §14 AR-1..8; `AD-1..15`) are flagged via `x-pending` / descriptions; **not** treated as approved; confirm before implementation. Public-API-contract changes require approval (`AGENTS.md` §11). See `docs/API.md` §21/§22 for full lists + contradiction report.
+
+    **Roles:** `passenger` | `operator` | `admin` (lowercase); one role per user; **server-side authz on every request**; operator scope `train.operatorId==caller`; out-of-scope/unknown → **404** (not 403); passenger own-only. (Case conflict with `USER-JOURNEY.md` `OPERATOR`/`ADMIN` reported; lowercase wins.)
+    **`x-required-roles`** = roles allowed; **`x-scope`** notes; **`x-pending`** = pending id; **`x-proposed-not-approved`** = not in approved baseline.
+
+    **Non-goals:** no cancellation; no automatic refunds; no refund dashboard; no waitlist; no seat classes/quotas; no per-person/per-booking caps; no multi-leg; no real-time seat maps; no promo/discounts; no `CANCELLED`/`REFUNDED`/`WAITLISTED`; no cancellation/refund endpoints; no invented PNR/QR. (`docs/requirements.md`.)
+
+    **Server authority:** never trust client `status`/`paymentStatus`/`price`/`total`/`fare`/`amount`/`currency`/`role`/`userId`; recompute fare+availability server-side; verify payment with SSLCommerz; no client price; no arbitrary status writes. `additionalProperties: false` on inputs; server-only fields rejected.
+    **Money:** integer minor units, no floats, explicit `currency`; **currency value PENDING A1** (BDT+poisha proposed, not approved); total = fare × seatCount server-side; fare snapshotted.
+    **Time:** ISO-8601 UTC; no server-local; **A10 timezone pending**.
+    **Validation:** Zod boundary + Mongoose + service invariants (AD-10); invalid ObjectId → 400; duplicate key → 409.
+
+    **Seat model:** 100 embedded seats per departure (`number`1..100 **A5 pending**; cap-100 binding); `AVAILABLE|BLOCKED`; sold derived `bookingId!=null`; free = `AVAILABLE && bookingId==null` (after lazy expiry); no `seats` collection; no seat class. No `stations` collection (origin/destination strings; **C-1**); `schedules`→`departures`.
+    **10-minute hold:** atomic claim at booking; `expiresAt=createdAt+10min`; conditional; no partial; no read-then-write; **lazy release; no cron; no TTL on bookings; `MANUAL_REVIEW` after expiry + seat unavailable; no reassign; no auto-refund.** Duplicate seat prevented (atomic single-doc + structure).
+    **Payments:** `N payments : 1 booking`; `INITIATED→PAID|PAYMENT_FAILED`; unique `providerTxnId`; re-verify provider; check amount+currency+txn; idempotent; `MANUAL_REVIEW` booking + `PAID` payment; no `REFUNDED`; **no multi-doc transaction required.**
+    **`MANUAL_REVIEW`:** `bookings.status=MANUAL_REVIEW`; no seat assigned; notify; no auto confirm/refund; **resolution PENDING U5; no endpoint; no transitions pinned; no `resolved*`.**
+    **Email:** Resend backend-only; no public email endpoints; triggers in `docs/ARCHITECTURE.md` §10; `confirmationEmailSentAt`; no outbox; no notifications collection; **PENDING A9/A6/U1;** resend-confirmation pending AR-6.
+    **Operator dashboard / Admin dashboard:** no dedicated aggregate endpoint in approved baseline; composed of scoped endpoints; **admin monitoring capability approved, exact paths/filters pending U6/U7; no `/admin/*` invented.** Operator manifest **PENDING A12.**
+
+  contact:
+    name: Documentation only
+  license:
+    name: UNLICENSED
+
+servers:
+  - url: /api
+    description: Express API base path (production served over HTTPS; `NEXT_PUBLIC_API_URL` points at it)
+
+tags:
+  - { name: Authentication, description: "Module 1 — register/verify/login/session; password reset PENDING A9" }
+  - { name: User Management, description: "Module 2 — admin user list + role; operator assignment; pending U4" }
+  - { name: Train Management, description: "Module 3 — trains; unique code; operator scope; operatorId pending A7" }
+  - { name: Route and Station Management, description: "Module 4 — routes; fares; NO stations collection (pending); admin-managed" }
+  - { name: Schedule Management, description: "Module 5 — departures (not schedules); 100 seats; concrete dated; pending A4/U2/U3" }
+  - { name: Train Search, description: "Module 6 — public search; future; fare + free-seat count; pending U6/A10" }
+  - { name: Seat Availability, description: "Module 7 — embedded seats; block/unblock unsold (pending A8); manifest pending A12" }
+  - { name: Seat Reservation and Booking, description: "Module 8 — atomic claim; 10-min hold; no cancellation; verified email" }
+  - { name: Payment and SSLCommerz Webhooks, description: "Module 9 — SSLCommerz; re-verify; idempotent; security; MANUAL_REVIEW" }
+  - { name: Email Notifications, description: "Module 10 — Resend server-side side-effects; no public endpoints; pending A9/AR-6/U1" }
+  - { name: Operator Dashboard, description: "Module 11 — operator-scoped composition; no aggregate endpoint" }
+  - { name: Admin Dashboard, description: "Module 12 — admin full access; monitoring; pending U4/U5/U6/U7/U2" }
+
+security:
+  - cookieAuth: []
+
+# ----------------------------------------------------------------------------
+# Reusable components
+# ----------------------------------------------------------------------------
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: session
+      description: |
+        Server-issued session. Opaque random 256-bit token; **HttpOnly, Secure, SameSite=Lax**; `credentials: "include"`;
+        only SHA-256 hash stored in `sessions`; **not JWT**; rotated on login; revocable; `expiresAt` checked in code; TTL ~7d **proposed (AR-4)**.
+        **Cookie name NOT pinned** in approved docs (`session` shown as illustration). **Not trusted for payment;** public payment callbacks don't rely on session for trust.
+        **CSRF:** SameSite=Lax + **Origin check** on all state-changing requests. **CORS:** exact origin + credentials; no wildcard; **AR-1**. (AD-3.)
+        **Not a session payload of role;** role read live from `users` each request. Unverified users may log in (**proposal, not approved**); **booking requires verified email** (`EMAIL_NOT_VERIFIED`).
+
+  parameters:
+    ObjectIdPath:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ObjectId' }
+      description: MongoDB ObjectId (24-hex). Invalid → 400.
+    SeatNumberPath:
+      name: seatNumber
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/SeatNumber' }
+      description: Seat number; integer; cap 100; format **PENDING A5**.
+    PageParam:
+      name: page
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, default: 1 }
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      description: page size; max 100 (`docs/design.md` §4).
+
+  responses:
+    BadRequest:
+      description: 400 VALIDATION_ERROR — malformed/invalid input; unknown fields; invalid ObjectId; Mongoose validation; invalid token. Field-level `details`.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Unauthenticated:
+      description: 401 UNAUTHENTICATED — missing/invalid/expired session.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Forbidden:
+      description: 403 FORBIDDEN — role/scope denied (not out-of-scope; that's 404).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    EmailNotVerified:
+      description: 403 EMAIL_NOT_VERIFIED — booking requires verified email.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: 404 NOT_FOUND — unknown resource OR hidden by scope/ownership (not 403, to avoid leaking existence).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    SeatUnavailable:
+      description: 409 SEAT_UNAVAILABLE — seat taken/blocked/held; atomic claim failed; no partial claim; no invented reassignment.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    BookingExpired:
+      description: 409 BOOKING_EXPIRED — hold expired / booking not PENDING_PAYMENT for payment/confirmation.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    DuplicateRequest:
+      description: 409 DUPLICATE_REQUEST — duplicate submit; duplicate unique resource; replayed already-handled request; duplicate key→409. (Specific duplicate code names for route/train/departure/email unresolved; this code is the pinned generic.)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    FareNotSet:
+      description: 409 fare not set — no `fares` for route; booking blocked; no invented price. **Booking-block rule pinned; exact error CODE NAME unresolved** (suggested `FARE_NOT_SET`, NOT approved). Shown as 409.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    RateLimited:
+      description: 429 RATE_LIMITED — throttled. Code pinned; **mechanism PENDING AR-2**; do not claim rate limiting exists until implemented; intended targets login/register/resend-verification/booking.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    InternalError:
+      description: 500 INTERNAL_ERROR — unexpected; generic message; no internals/PII/secrets/Mongo errors/stack.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  schemas:
+    # ---- primitives ----
+    ObjectId:
+      type: string
+      pattern: '^[0-9a-fA-F]{24}$'
+      description: MongoDB ObjectId (24-hex). Internal `_id`. Booking-reference format PENDING U1/AR-7; no PNR invented.
+      examples: ['665f0a1b2c3d4e5f60718293']
+
+    SeatNumber:
+      type: integer
+      minimum: 1
+      maximum: 100
+      description: Seat number. **Cap 100 binding; exact format PENDING A5** (integers 1..100 proposed). No seat class.
+
+    IsoDateTimeUtc:
+      type: string
+      format: date-time
+      description: ISO-8601 UTC (`...Z`). Timestamps stored UTC; no server-local. Display/search tz PENDING A10.
+      examples: ['2026-12-01T08:00:00.000Z']
+
+    Role:
+      type: string
+      enum: [passenger, operator, admin]
+      description: exactly one role; lowercase (binding `docs/requirements.md`; conflicts reported). operator scope `train.operatorId==caller`. No other roles.
+
+    # ---- money (integer minor units; PENDING A1 for currency value) ----
+    Currency:
+      type: string
+      minLength: 1
+      description: explicit currency; suggested ISO-4217 3-letter uppercase; **value PENDING A1** (BDT+poisha proposed, NOT approved); not hardcoded; no multi-currency conversion; matches provider.
+      examples: ['XXX']
+
+    MoneyMinor:
+      type: integer
+      description: integer minor units; no floats. (Minimum depends on field; fare `amountMinor`≥1.)
+
+    # ---- errors ----
+    ValidationDetail:
+      type: object
+      additionalProperties: false
+      properties:
+        field: { type: string }
+        rule: { type: string }
+        message: { type: string }
+      description: field-level detail.
+
+    ErrorCode:
+      type: string
+      description: stable code. Pinned baseline + flagged-unresolved noted. No refund/cancel codes.
+      enum:
+        - VALIDATION_ERROR      # 400
+        - UNAUTHENTICATED       # 401
+        - FORBIDDEN             # 403
+        - EMAIL_NOT_VERIFIED    # 403
+        - NOT_FOUND             # 404
+        - SEAT_UNAVAILABLE      # 409
+        - BOOKING_EXPIRED       # 409
+        - DUPLICATE_REQUEST     # 409
+        - RATE_LIMITED          # 429 (mechanism PENDING AR-2)
+        - INTERNAL_ERROR        # 500
+      # NOTE: 'FARE_NOT_SET'/'DUPLICATE_ROUTE'/'DUPLICATE_TRAIN'/'DUPLICATE_DEPARTURE'/'DUPLICATE_EMAIL' NOT pinned; duplicate key→409 DUPLICATE_REQUEST; fare-block rule pinned.
+      # NOTE: 'MANUAL_REVIEW' is a BOOKING status, not an error code. No 'CANCELLED'/'REFUNDED'/'WAITLISTED' codes.
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { $ref: '#/components/schemas/ErrorCode' }
+            message: { type: string, description: 'safe human-readable; no internals' }
+            details:
+              type: array
+              items: { $ref: '#/components/schemas/ValidationDetail' }
+              description: optional; field-level; empty allowed.
+
+    # ---- pagination ----
+    PageMeta:
+      type: object
+      description: pagination; `page`/`limit` pinned; other meta not pinned. `limit` max 100.
+      properties:
+        page: { type: integer, minimum: 1 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+
+    # ---- auth ----
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [fullName, email, password]
+      properties:
+        fullName: { type: string, minLength: 1, description: 'trim; non-empty; max length at boundary' }
+        email: { type: string, format: email, minLength: 1, description: 'trim; lowercase; valid; unique (case-insensitive via lowercase)' }
+        password: { type: string, minLength: 1, description: 'required; policy not pinned; hashed server-side (bcryptjs cost12 proposed AD-15/AR-5 vs Argon2id pending); never returned/stored plaintext; not logged' }
+      description: creates `passenger`; no public admin; no other fields (role NOT accepted).
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 1 }
+      description: generic 401 no enumeration; no other fields.
+
+    VerifyEmailRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: { type: string, minLength: 1, description: 'raw single-use token from email; hashed server-side; never stored raw' }
+
+    ResendVerificationRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+      description: rate-limited; generic response; no enumeration; new token invalidates nothing unless issued.
+
+    ForgotPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+      description: PENDING A9; not built; generic; rate-limited.
+
+    ResetPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [token, password]
+      properties:
+        token: { type: string, minLength: 1, description: 'hashed single-use expiring reset token' }
+        password: { type: string, minLength: 1, description: 'new password; hashed' }
+      description: PENDING A9; not built; no extra rules invented.
+
+    RoleChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: { $ref: '#/components/schemas/Role' }
+      description: admin; effective immediately; removing last admin PENDING; U4 pending.
+
+    # ---- users ----
+    UserPublic:
+      type: object
+      additionalProperties: false
+      required: [id, email, fullName, role, emailVerifiedAt, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        email: { type: string, format: email }
+        fullName: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        emailVerifiedAt:
+          type: [string, 'null']
+          format: date-time
+          description: null until verified; booking requires non-null; server-set. no `emailVerified` bool duplicated.
+        createdAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+        updatedAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+      description: '`passwordHash` NEVER returned; no payment data; no session tokens. (`docs/DATABASE.md`.)'
+
+    # ---- routes ----
+    Route:
+      type: object
+      additionalProperties: false
+      required: [id, origin, destination, active, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        origin: { type: string, minLength: 1, description: 'trim; station = string; matching PENDING U6' }
+        destination: { type: string, minLength: 1 }
+        active: { type: boolean, default: true }
+        createdAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+        updatedAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+      description: NO `stations` collection; no fare on route (`fares`); no operator; unique `(origin,destination)`. No station fields. (`docs/DATABASE.md`.)
+
+    RouteCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [origin, destination]
+      properties:
+        origin: { type: string, minLength: 1 }
+        destination: { type: string, minLength: 1 }
+        active: { type: boolean, default: true }
+      description: admin; unique `(origin,destination)`; duplicate→409. No fare here.
+
+    RouteUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        origin: { type: string, minLength: 1 }
+        destination: { type: string, minLength: 1 }
+        active: { type: boolean }
+      description: admin; any subset; no cascade rules invented.
+
+    # ---- fares ----
+    Fare:
+      type: object
+      additionalProperties: false
+      required: [id, routeId, amountMinor, currency, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        routeId: { $ref: '#/components/schemas/ObjectId' }
+        amountMinor: { type: integer, minimum: 1, description: 'integer minor units ≥1; no floats; zero/negative rejected; no invented price' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        createdAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+        updatedAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+      description: one fare per route; unique `routeId`; no fare history; applies to NEW bookings only; snapshotted. Operators cannot read/set. Missing → booking blocked.
+
+    FareSetRequest:
+      type: object
+      additionalProperties: false
+      required: [amountMinor, currency]
+      properties:
+        amountMinor: { type: integer, minimum: 1, description: 'integer minor units; no floats; no invented price' }
+        currency: { $ref: '#/components/schemas/Currency' }
+      description: PUT /routes/:id/fare; admin only. No fare editing by operator. PENDING A1 value.
+
+    # ---- trains ----
+    Train:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, operatorId, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        code: { type: string, minLength: 1, description: 'trim; unique; case handling at boundary' }
+        name: { type: string, minLength: 1 }
+        operatorId:
+          type: [string, 'null']
+          pattern: '^[0-9a-fA-F]{24}$'
+          description: ref users role=operator or null; **one operator per train proposed A7; pending**; admin assigns; no operator list. No capacity; no fare; no status.
+        createdAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+        updatedAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+
+    TrainCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code: { type: string, minLength: 1 }
+        name: { type: string, minLength: 1 }
+        operatorId:
+          type: [string, 'null']
+          pattern: '^[0-9a-fA-F]{24}$'
+          description: optional; A7 pending; prefer POST /trains/:id/operator.
+      description: admin (operator create PENDING U3). unique `code`. no capacity/fare/status. No role/capacity injected.
+
+    TrainUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        code: { type: string, minLength: 1 }
+        name: { type: string, minLength: 1 }
+      description: admin (operator edit PENDING U3). no capacity/fare/status. operatorId via POST /trains/:id/operator.
+
+    OperatorAssignRequest:
+      type: object
+      additionalProperties: false
+      required: [operatorId]
+      properties:
+        operatorId:
+          type: [string, 'null']
+          pattern: '^[0-9a-fA-F]{24}$'
+          description: operator user id or null to clear; A7 pending; U4 pending.
+      description: admin assigns operator. No fares. No user management here.
+
+    # ---- seats ----
+    SeatStatus:
+      type: string
+      enum: [AVAILABLE, BLOCKED]
+      description: two statuses; sold derived `bookingId!=null`; free = AVAILABLE && bookingId==null (after lazy expiry); display may show available/sold/blocked. No third status. No seat class. (`docs/DATABASE.md`.)
+
+    Seat:
+      type: object
+      additionalProperties: false
+      required: [number, status, bookingId]
+      properties:
+        number: { $ref: '#/components/schemas/SeatNumber' }
+        status: { $ref: '#/components/schemas/SeatStatus' }
+        bookingId:
+          type: [string, 'null']
+          pattern: '^[0-9a-fA-F]{24}$'
+          description: null = free; else booking currently holding/selling; atomic; hold expiry on booking not seat. `_id` disabled inside.
+      description: embedded in departure; exactly 100; `_id:false`; no passenger name on departure; no per-seat timer; no per-seat price. Sold can't be blocked.
+
+    SeatMapEntry:
+      type: object
+      additionalProperties: false
+      required: [number, status]
+      properties:
+        number: { $ref: '#/components/schemas/SeatNumber' }
+        status: { $ref: '#/components/schemas/SeatStatus' }
+        sold: { type: boolean, description: 'derived `bookingId!=null`; not a stored status; no passenger name exposed publicly' }
+        selectable: { type: boolean, description: 'free = AVAILABLE && bookingId==null' }
+      description: public seat map number + status; no passenger names.
+
+    ManifestEntry:
+      type: object
+      additionalProperties: false
+      required: [number, passengerName]
+      properties:
+        number: { $ref: '#/components/schemas/SeatNumber' }
+        passengerName: { type: string, minLength: 1 }
+      description: operator manifest (own departure); read-only; PENDING A12; no fare; no other PII; no booking edits. (A6 pending.)
+
+    # ---- departures ----
+    Departure:
+      type: object
+      additionalProperties: false
+      required: [id, trainId, routeId, departureAt, seats, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        trainId: { $ref: '#/components/schemas/ObjectId' }
+        routeId: { $ref: '#/components/schemas/ObjectId' }
+        departureAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+        seats:
+          type: array
+          minItems: 100
+          maxItems: 100
+          items: { $ref: '#/components/schemas/Seat' }
+          description: EXACTLY 100 embedded; `number` unique 1..100; capacity fixed; no add/remove. (Public responses may return a derived seatMap instead; full `seats` server-side.)
+        createdAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+        updatedAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+      description: concrete dated scheduled departure; NO `schedules` collection; **recurring PENDING A4**; unique `(trainId,departureAt)`; no `capacity`, no `status`, no fare on departure; only future listed; no departure cancellation (A13 pending); editing pending U2/AR-8. `train`/`route` may be populated refs.
+
+    DepartureDetail:
+      type: object
+      additionalProperties: false
+      required: [id, trainId, routeId, departureAt, totalSeats, freeSeatCount, seatMap, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        trainId: { $ref: '#/components/schemas/ObjectId' }
+        routeId: { $ref: '#/components/schemas/ObjectId' }
+        departureAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+        train: { $ref: '#/components/schemas/Train' }
+        route: { $ref: '#/components/schemas/Route' }
+        fare:
+          oneOf:
+            - { $ref: '#/components/schemas/Fare' }
+            - type: 'null'
+          description: per-route fare; null → "Fare not set", booking blocked; no invented price. Operator no-fare scope note (not pinned). PENDING A1.
+        totalSeats: { type: integer, const: 100, description: 'exactly 100' }
+        freeSeatCount: { type: integer, minimum: 0, maximum: 100, description: 'AVAILABLE && bookingId==null after lazy expiry; not real-time; recheck at booking' }
+        seatMap:
+          type: array
+          minItems: 100
+          maxItems: 100
+          items: { $ref: '#/components/schemas/SeatMapEntry' }
+        createdAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+        updatedAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+
+    DepartureSummary:
+      type: object
+      additionalProperties: false
+      required: [id, trainId, routeId, departureAt, totalSeats, freeSeatCount]
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        trainId: { $ref: '#/components/schemas/ObjectId' }
+        routeId: { $ref: '#/components/schemas/ObjectId' }
+        departureAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+        train: { $ref: '#/components/schemas/Train' }
+        route: { $ref: '#/components/schemas/Route' }
+        fare:
+          oneOf:
+            - { $ref: '#/components/schemas/Fare' }
+            - type: 'null'
+        totalSeats: { type: integer, const: 100 }
+        freeSeatCount: { type: integer, minimum: 0, maximum: 100 }
+      description: search result; future; fare + free-seat count. Not real-time.
+
+    DepartureCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [trainId, routeId, departureAt]
+      properties:
+        trainId: { $ref: '#/components/schemas/ObjectId' }
+        routeId: { $ref: '#/components/schemas/ObjectId' }
+        departureAt: { $ref: '#/components/schemas/IsoDateTimeUtc', description: 'valid; only future listed; no invented travel-date rules; A10 pending' }
+      description: operator own train (pending U3) / admin. Server creates 100 seats. no capacity/seats/status/fare injected. unique `(trainId,departureAt)`. PENDING A4.
+
+    DepartureUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        routeId: { $ref: '#/components/schemas/ObjectId' }
+        departureAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+      description: |
+        PENDING U2 + AR-8. Baseline has PATCH, but until U2 decided **refuse `departureAt`/`routeId` edits once any booking exists**; no silent change; exact editable fields pending. no capacity/seat/fare editing. no status.
+      x-pending: [U2, AR-8]
+
+    # ---- bookings ----
+    BookingStatus:
+      type: string
+      enum: [PENDING_PAYMENT, CONFIRMED, EXPIRED, PAYMENT_FAILED, MANUAL_REVIEW]
+      description: explicit + validated; no arbitrary writes; conditional updates. No CANCELLED/REFUNDED/WAITLISTED. Only A2/A3 resolved. See transitions in `docs/API.md`. 
+
+    SeatInput:
+      type: object
+      additionalProperties: false
+      required: [seatNumber, passengerName]
+      properties:
+        seatNumber: { $ref: '#/components/schemas/SeatNumber' }
+        passengerName: { type: string, minLength: 1, description: 'trim; non-empty; max length at boundary; **PENDING A6** (one name per seat proposed; no age/gender/ID added; not approved)' }
+      description: requested seat + passenger. No client price. Unknown fields rejected.
+
+    CreateBookingRequest:
+      type: object
+      additionalProperties: false
+      required: [departureId, seats]
+      properties:
+        departureId: { $ref: '#/components/schemas/ObjectId' }
+        seats:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/SeatInput' }
+          description: ≥1 specific seat; **`seatNumber` unique within array** (server-enforced; JSON-Schema `uniqueItems` on objects is NOT sufficient to check `seatNumber`; no per-person cap; no max pinned; no seat class; unique seat per departure enforced **atomically server-side**).
+      description: |
+        ONLY passenger + verified email. NO `price`,`total`,`fare`,`amount`,`currency`,`status`,`paymentStatus`,`userId`,`bookingId`,`expiresAt`,`role`. Server re-checks + recomputes; **no fare→blocked**; fare + total server-only; ignore client amounts. No cancellation. 
+
+    BookingSeat:
+      type: object
+      additionalProperties: false
+      required: [seatNumber, passengerName, priceMinor]
+      properties:
+        seatNumber: { $ref: '#/components/schemas/SeatNumber' }
+        passengerName: { type: string, minLength: 1 }
+        priceMinor: { type: integer, description: 'immutable snapshot; == fareSnapshot.amountMinorPerSeat; minor units' }
+      description: embedded immutable snapshot; `_id:false`. (field name `priceMinor` naming choice; `docs/ARCHITECTURE.md` says "price".)
+
+    FareSnapshot:
+      type: object
+      additionalProperties: false
+      required: [amountMinorPerSeat, currency]
+      properties:
+        amountMinorPerSeat: { type: integer, minimum: 1 }
+        currency: { $ref: '#/components/schemas/Currency' }
+      description: fare in effect at booking; snapshot; later changes don't alter; totalMinor = amountMinorPerSeat × seatCount. (names naming choice; pinned content.)
+
+    Booking:
+      type: object
+      additionalProperties: false
+      required: [id, userId, departureId, status, seats, fareSnapshot, totalMinor, currency, expiresAt, confirmationEmailSentAt, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        userId: { $ref: '#/components/schemas/ObjectId' }
+        departureId: { $ref: '#/components/schemas/ObjectId' }
+        status: { $ref: '#/components/schemas/BookingStatus' }
+        seats:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/BookingSeat' }
+        fareSnapshot: { $ref: '#/components/schemas/FareSnapshot' }
+        totalMinor: { type: integer, description: 'server-computed total = fare × seatCount; immutable; no floats' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        expiresAt: { $ref: '#/components/schemas/IsoDateTimeUtc', description: 'createdAt + 10 min UTC; active while PENDING_PAYMENT && expiresAt>now; not TTL; not extended; lazy expiry' }
+        confirmationEmailSentAt:
+          type: [string, 'null']
+          format: date-time
+          description: set once after successful confirmation email (AD-9); repeated callback no resend; no field for MANUAL_REVIEW notification pinned.
+        createdAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+        updatedAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+      description: |
+        `N bookings : 1 user; 1 booking : 1 departure; ≥1 seat`. no `paymentId` (payments→bookingId). no cancellation/refund fields. no `manualReview` subdoc (U5). 
+        **No ticket format invented (U1).** seat lines + fare snapshot immutable. MANUAL_REVIEW keeps snapshot; no seat re-assigned.
+        Booking `train`/`route`/`departureAt` shown on confirmation (`docs/USER-JOURNEY.md` 2.6); not necessarily embedded; references. 
+
+    # ---- payments ----
+    PaymentStatus:
+      type: string
+      enum: [INITIATED, PAID, PAYMENT_FAILED]
+      description: conditional + idempotent. `INITIATED→PAID|PAYMENT_FAILED`. PAID repeated no-op. No REFUNDED/CANCELLED. `MANUAL_REVIEW` NOT payment status (booking status; paid-after-expiry stays PAID). admin display `PENDING`/`INITIATED` vs `PAID`. provider raw status not trusted; **exact mapping pending; payment-level naming pending (C-5).** 
+
+    Payment:
+      type: object
+      additionalProperties: false
+      required: [id, bookingId, provider, providerTxnId, amountMinor, currency, status, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/ObjectId' }
+        bookingId: { $ref: '#/components/schemas/ObjectId' }
+        provider: { type: string, description: '`sslcommerz`; replaceable provider interface (requirement #4; AD-7); not trusted from client; no other provider approved' }
+        providerTxnId: { type: string, minLength: 1, description: 'unique; server-generated unique transaction id sent to provider as SSLCommerz `tran_id`; echoed; re-verified; unknown rejected; lookup key; replay-safe. provider-side ids (val_id/sessionkey/bank_tran_id) storage NOT pinned.' }
+        amountMinor: { type: integer, description: '== bookings.totalMinor; verified vs provider + stored; minor units; no floats' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        status: { $ref: '#/components/schemas/PaymentStatus' }
+        createdAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+        updatedAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+      description: 'N payments : 1 booking. NOT reverse bookingId. NO raw payloads/card/secrets/refund. no `verifiedAt`/`paidAt` pinned. no `MANUAL_REVIEW`. no attemptNumber pinned. no payment `PENDING` stored state pinned (admin display wording).' 
+
+    BookingPaymentResponse:
+      type: object
+      additionalProperties: false
+      required: [booking, payment, paymentRedirectUrl]
+      properties:
+        booking: { $ref: '#/components/schemas/Booking' }
+        payment: { $ref: '#/components/schemas/Payment' }
+        paymentRedirectUrl:
+          type: string
+          format: uri
+          description: SSLCommerz gateway URL; server-initiated; **browser never supplies amount**; field NAME not pinned; pending. 
+      description: pending booking + payment INITIATED + redirect URL. NOT client-set. 
+
+    # ---- SSLCommerz callback payloads (UNTRUSTED; re-verify) ----
+    SslcommerzIpnRequest:
+      type: object
+      additionalProperties: true
+      description: |
+        form-urlencoded; **all fields untrusted**; `tran_id` used only to FIND payment; **re-verify with SSLCommerz**; check status+amount+currency+transaction id vs stored; no schema-lock; no confirm from body; no unknown-tran_id trust; no secrets stored. Repeated no-op. (`docs/ARCHITECTURE.md` §9.)
+      properties:
+        tran_id: { type: string, description: 'lookup key; unknown→reject; re-verify' }
+        status: { type: string, description: 'UNTRUSTED; re-verify' }
+        amount: { type: string, description: 'UNTRUSTED string; re-verify numeric match server-side; no floats stored' }
+        currency: { type: string, description: 'UNTRUSTED; re-verify' }
+
+    SslcommerzCallbackQuery:
+      type: object
+      additionalProperties: true
+      description: browser return query; UNTRUSTED; verify server-side; never confirm from query; owner session OR provider verify for state changes; failure callback unverifiable→no change. 
+      properties:
+        tran_id: { type: string }
+        status: { type: string }
+        amount: { type: string }
+        currency: { type: string }
+
+# ----------------------------------------------------------------------------
+# Paths
+# ----------------------------------------------------------------------------
+paths:
+  # ===================== Module 1 — Authentication =====================
+  /auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register passenger
+      description: create unverified `passenger`; hashed verification token (32 bytes; SHA-256; single-use; 24h proposed; `email_verification_tokens`); Resend verify email; email failure doesn't roll back; no public admin; PENDING U4. CSRF. Rate-limited (AR-2).
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: created unverified passenger; verification email sent (or account created + resend available)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/UserPublic' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/DuplicateRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /auth/verify-email:
+    post:
+      tags: [Authentication]
+      summary: Verify email (consume token)
+      description: token exists/not used/not expired; single-use; conditional; sets `emailVerifiedAt`; idempotent already-verified; no enumeration. CSRF.
+      operationId: verifyEmail
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerifyEmailRequest' }
+      responses:
+        '200':
+          description: verified (or already verified no-op)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      emailVerifiedAt: { $ref: '#/components/schemas/IsoDateTimeUtc' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /auth/resend-verification:
+    post:
+      tags: [Authentication]
+      summary: Resend verification email
+      description: rate-limited; generic no-enumeration; new token; invalidates nothing unless issued; Resend. AR-2 pending. CSRF.
+      operationId: resendVerification
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResendVerificationRequest' }
+      responses:
+        '200': { description: generic success }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Login
+      description: verify hashed password; create session; Set-Cookie (HttpOnly/Secure/SameSite=Lax); rotate on login; generic 401; role read live; unverified session allowed proposal + booking blocked; CSRF; rate-limited. 
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: session created; role returned; cookie set
+          headers:
+            Set-Cookie:
+              description: server-issued session cookie; HttpOnly; Secure; SameSite=Lax; name not pinned
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/UserPublic' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Logout
+      description: delete session document; clear cookie. CSRF.
+      operationId: logout
+      requestBody:
+        required: false
+      responses:
+        '204': { description: logged out }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/me:
+    get:
+      tags: [Authentication]
+      summary: Current user
+      operationId: getMe
+      responses:
+        '200':
+          description: current authenticated user; passwordHash never returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/UserPublic' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/forgot-password:
+    post:
+      tags: [Authentication]
+      summary: Forgot password (PENDING A9)
+      description: '**NOT BUILT until A9 approved.** `docs/design.md` §4 "if A9 approved". generic; rate-limited; no reset schema approved.'
+      operationId: forgotPassword
+      security: []
+      x-pending: A9
+      x-proposed-not-approved: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ForgotPasswordRequest' }
+      responses:
+        '200': { description: generic success (no enumeration) }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /auth/reset-password:
+    post:
+      tags: [Authentication]
+      summary: Reset password (PENDING A9)
+      description: '**NOT BUILT until A9 approved.** consume hashed single-use expiring reset token; no extra rules invented.'
+      operationId: resetPassword
+      security: []
+      x-pending: A9
+      x-proposed-not-approved: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResetPasswordRequest' }
+      responses:
+        '200': { description: password updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  # ===================== Module 2 — User Management =====================
+  /users:
+    get:
+      tags: [User Management]
+      summary: List users (admin)
+      description: paginated; `passwordHash` never returned; filtering PENDING U6/U7; admin full. (`docs/design.md` §4 `GET /users`.)
+      operationId: listUsers
+      x-required-roles: [admin]
+      parameters:
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: paginated users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/UserPublic' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /users/{id}/role:
+    patch:
+      tags: [User Management]
+      summary: Change user role (admin)
+      description: role enum; effective immediately; removing last admin PENDING; operator assignment separate. (`docs/design.md` §4.)
+      operationId: changeUserRole
+      x-required-roles: [admin]
+      parameters:
+        - { $ref: '#/components/parameters/ObjectIdPath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoleChangeRequest' }
+      responses:
+        '200':
+          description: updated user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/UserPublic' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ===================== Module 3 — Train Management =====================
+  /trains:
+    get:
+      tags: [Train Management]
+      summary: List trains
+      description: operator → own only (→404); admin → all; passenger reading trains via departures; public listing not pinned. scope server-side. NOT fares. 
+      operationId: listTrains
+      x-required-roles: [operator, admin]
+      x-scope: operator=own trains
+      parameters:
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: paginated trains
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Train' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Train Management]
+      summary: Create train
+      description: admin full; operator create PENDING U3. unique `code`. no capacity/fare/status. `operatorId` A7 pending.
+      operationId: createTrain
+      x-required-roles: [admin]
+      x-pending: U3
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrainCreateRequest' }
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Train' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/DuplicateRequest' }
+
+  /trains/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ObjectIdPath' }
+    get:
+      tags: [Train Management]
+      summary: Get train
+      description: operator own (→404); admin. no fares.
+      operationId: getTrain
+      x-required-roles: [operator, admin]
+      x-scope: operator=own trains
+      responses:
+        '200':
+          description: train
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Train' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Train Management]
+      summary: Edit train
+      description: admin full; operator own PENDING U3. no capacity/fare/status. `operatorId` separate. 
+      operationId: updateTrain
+      x-required-roles: [admin]
+      x-pending: U3
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrainUpdateRequest' }
+      responses:
+        '200':
+          description: updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Train' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/DuplicateRequest' }
+    delete:
+      tags: [Train Management]
+      summary: Delete train
+      description: baseline has DELETE; **no rule for train with departures/bookings; not invented; pending U3; no cancellation.** admin (operator pending U3).
+      operationId: deleteTrain
+      x-required-roles: [admin]
+      x-pending: U3
+      x-unresolved: no-deletion-rule
+      responses:
+        '204': { description: deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /trains/{id}/operator:
+    post:
+      tags: [Train Management, Admin Dashboard]
+      summary: Assign operator (admin)
+      description: '`operatorId` operator user or null; A7 one-operator pending; U4 pending; no fares; no user mgmt. (`docs/design.md` §4.)'
+      operationId: assignOperator
+      x-required-roles: [admin]
+      parameters:
+        - { $ref: '#/components/parameters/ObjectIdPath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OperatorAssignRequest' }
+      responses:
+        '200':
+          description: updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Train' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ============ Module 4 — Route and Station Management ============
+  /routes:
+    get:
+      tags: [Route and Station Management, Train Search]
+      summary: List routes
+      description: public read active routes; admin manage; `?origin=&destination=`; matching PENDING U6. NO stations.
+      operationId: listRoutes
+      security: []
+      parameters:
+        - name: origin
+          in: query
+          required: false
+          schema: { type: string }
+        - name: destination
+          in: query
+          required: false
+          schema: { type: string }
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: paginated routes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Route' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    post:
+      tags: [Route and Station Management]
+      summary: Create route (admin)
+      description: unique `(origin,destination)`; duplicate→409. no fare. no stations. (`docs/design.md`.)
+      operationId: createRoute
+      x-required-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RouteCreateRequest' }
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Route' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/DuplicateRequest' }
+
+  /routes/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ObjectIdPath' }
+    get:
+      tags: [Route and Station Management]
+      summary: Get route
+      operationId: getRoute
+      security: []
+      responses:
+        '200':
+          description: route
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Route' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Route and Station Management]
+      summary: Edit route (admin)
+      description: any subset; unique; no cascade invented. no fare. 
+      operationId: updateRoute
+      x-required-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RouteUpdateRequest' }
+      responses:
+        '200':
+          description: updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Route' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/DuplicateRequest' }
+    delete:
+      tags: [Route and Station Management]
+      summary: Delete route (admin)
+      description: baseline has DELETE; no rule for route with departures/fare; not invented.
+      operationId: deleteRoute
+      x-required-roles: [admin]
+      x-unresolved: no-deletion-rule
+      responses:
+        '204': { description: deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /routes/{id}/fare:
+    put:
+      tags: [Route and Station Management, Admin Dashboard]
+      summary: Set fare per route (admin)
+      description: one fare per route; `fares` unique routeId; integer minor units; no floats; zero/negative rejected; no invented price; applies to NEW bookings only; snapshotted; **operator cannot**; PENDING A1. (`PUT /routes/:id/fare`.)
+      operationId: setRouteFare
+      x-required-roles: [admin]
+      parameters:
+        - { $ref: '#/components/parameters/ObjectIdPath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FareSetRequest' }
+      responses:
+        '200':
+          description: fare set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Fare' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ===================== Module 5 — Schedule Management =====================
+  /departures:
+    get:
+      tags: [Schedule Management, Train Search]
+      summary: List departures
+      description: scoped; operator own; admin all; passenger read. Also search (module 6). lazy expiry before read. only future listed (app). `routeId`,`trainId`,`page`,`limit`. 
+      operationId: listDepartures
+      parameters:
+        - name: routeId
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/ObjectId' }
+        - name: trainId
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/ObjectId' }
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+          description: travel date; baseline `?routeId=&date=`; only future departures; invalid past rejected; **A10 timezone + U6 (whether date required) pending**; timezone of date not pinned.
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: paginated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DepartureSummary' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    post:
+      tags: [Schedule Management]
+      summary: Create departure
+      description: operator own train (pending U3)/admin. concrete dated; server creates 100 seats; unique `(trainId,departureAt)`; no capacity/seat/status/fare injected; PENDING A4. NOT schedules/recurring.
+      operationId: createDeparture
+      x-required-roles: [operator, admin]
+      x-scope: operator=own trains
+      x-pending: [A4, U3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepartureCreateRequest' }
+      responses:
+        '201':
+          description: created with 100 AVAILABLE seats
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Departure' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/DuplicateRequest' }
+
+  /departures/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ObjectIdPath' }
+    get:
+      tags: [Schedule Management, Train Search, Seat Availability]
+      summary: Departure detail + seat map
+      description: fare + seat map number+status + train + route; lazy expiry first; only public read no names; operator scope; passed→not shown/"passed"; 404 unknown. 
+      operationId: getDeparture
+      responses:
+        '200':
+          description: detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/DepartureDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Schedule Management]
+      summary: Edit departure
+      description: operator own (pending U3)/admin. **PENDING U2 + AR-8:** until decided refuse `departureAt`/`routeId` edits once any booking exists; no silent change; no capacity/seat/fare editing; no status. baseline PATCH + guard.
+      operationId: updateDeparture
+      x-required-roles: [operator, admin]
+      x-scope: operator=own trains
+      x-pending: [U2, AR-8, U3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepartureUpdateRequest' }
+      responses:
+        '200':
+          description: updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Departure' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/DuplicateRequest' }
+    delete:
+      tags: [Schedule Management]
+      summary: Delete departure
+      description: operator own (pending U3)/admin. **PENDING U2 + AR-8:** until decided no departure deletion; no booked-departure deletion; no cancellation. baseline DELETE + guard. 
+      operationId: deleteDeparture
+      x-required-roles: [operator, admin]
+      x-scope: operator=own trains
+      x-pending: [U2, AR-8, U3]
+      responses:
+        '204': { description: deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /departures/{id}/seats/{seatNumber}/block:
+    post:
+      tags: [Schedule Management, Seat Availability]
+      summary: Block unsold seat
+      description: operator own/admin. atomic `BLOCKED` only where `bookingId==null`; cannot block sold/held; sold can't be altered; no capacity change. **PENDING A8.** (`docs/design.md` §4.)
+      operationId: blockSeat
+      x-required-roles: [operator, admin]
+      x-scope: operator=own trains
+      x-pending: A8
+      parameters:
+        - { $ref: '#/components/parameters/ObjectIdPath' }
+        - { $ref: '#/components/parameters/SeatNumberPath' }
+      requestBody:
+        required: false
+      responses:
+        '200': { description: seat BLOCKED }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/SeatUnavailable' }
+
+  /departures/{id}/seats/{seatNumber}/unblock:
+    post:
+      tags: [Schedule Management, Seat Availability]
+      summary: Unblock seat
+      description: operator own/admin. atomic `AVAILABLE` only where `bookingId==null`; sold can't be unblocked; no capacity. **PENDING A8.**
+      operationId: unblockSeat
+      x-required-roles: [operator, admin]
+      x-scope: operator=own trains
+      x-pending: A8
+      parameters:
+        - { $ref: '#/components/parameters/ObjectIdPath' }
+        - { $ref: '#/components/parameters/SeatNumberPath' }
+      requestBody:
+        required: false
+      responses:
+        '200': { description: seat AVAILABLE }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/SeatUnavailable' }
+
+  /departures/{id}/manifest:
+    get:
+      tags: [Seat Availability, Operator Dashboard, Admin Dashboard]
+      summary: Seat manifest (read-only)
+      description: operator own + admin; read-only seat + passengerName; **PENDING A12**; no fare; no other PII; no edits. (`docs/design.md` §4.)
+      operationId: getManifest
+      x-required-roles: [operator, admin]
+      x-scope: operator=own trains
+      x-pending: A12
+      parameters:
+        - { $ref: '#/components/parameters/ObjectIdPath' }
+      responses:
+        '200':
+          description: manifest
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ManifestEntry' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ===================== Module 6 — Train Search =====================
+  # Search uses public GET /routes + GET /departures + GET /departures/{id} above.
+  # GET /departures (module 5/6): ?routeId=&date= baseline; **matching PENDING U6; date semantics A10; date-required U6; future only; fare + free-seat count; lazy expiry; not real-time; no invented nearby dates.**
+  # `date` param not separately schema-pinned (baseline `?routeId=&date=`; U6/A10 pending).
+
+  # ===================== Module 8 — Seat Reservation and Booking =====================
+  /bookings:
+    post:
+      tags: [Seat Reservation and Booking, Payment and SSLCommerz Webhooks]
+      summary: Create booking + atomic 10-min seat hold + initiate payment
+      description: |
+        **passenger + verified email** (`EMAIL_NOT_VERIFIED`; NOT operator/admin). 
+        Server: lazy expiry → load departure+route+**fare** (**no fare→blocked; no invented price**) → recompute **`totalMinor=fare×seatCount`** → insert `PENDING_PAYMENT` `expiresAt=now+10min` + **fare snapshot** + seat lines → **one atomic `findOneAndUpdate` claim** (no requested seat blocked/held; `arrayFilters`; no partial; no read-then-write; **one winner**) → claim fails **delete pending** `409 SEAT_UNAVAILABLE` → `payments` `INITIATED` (unique `tran_id`; server amount) → SSLCommerz → **redirect URL**. 
+        **No client price/status; no cancellation; CSRF; rate-limited (AR-2); `DUPLICATE_REQUEST`.** 
+        If process dies insert→claim: no seats + expires harmlessly; after claim→lazy expiry releases. `paymentRedirectUrl` name pending. **No invented idempotency key.** 
+      operationId: createBooking
+      x-required-roles: [passenger]
+      x-requires-verified-email: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBookingRequest' }
+      responses:
+        '201':
+          description: pending booking + payment INITIATED + gateway redirect URL
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingPaymentResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403':
+          description: 403 FORBIDDEN / EMAIL_NOT_VERIFIED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: 409 SEAT_UNAVAILABLE / DUPLICATE_REQUEST / fare-not-set(rule; code unresolved) / BOOKING_EXPIRED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      tags: [Seat Reservation and Booking]
+      summary: Own bookings
+      description: own only; newest first; no cancel/refund; `status` filter PENDING U7; U6; `(userId,createdAt)`. Admin monitoring separate (pending). Real status shown. 
+      operationId: listMyBookings
+      x-required-roles: [passenger]
+      parameters:
+        - { $ref: '#/components/parameters/PageParam' }
+        - { $ref: '#/components/parameters/LimitParam' }
+      responses:
+        '200':
+          description: paginated own bookings; empty `data:[]`
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Booking' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /bookings/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ObjectIdPath' }
+    get:
+      tags: [Seat Reservation and Booking]
+      summary: Booking detail
+      description: own (`userId==caller`) or admin; else 404; lazy expiry re-evaluate; real status; MANUAL_REVIEW shown; no fake ticket; U1; payment link. operator manifest separate. 
+      operationId: getBooking
+      x-required-roles: [passenger, admin]
+      x-scope: passenger=own
+      responses:
+        '200':
+          description: booking
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Booking' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /bookings/{id}/payments:
+    post:
+      tags: [Seat Reservation and Booking, Payment and SSLCommerz Webhooks]
+      summary: Retry payment (still-pending booking)
+      description: own passenger; only `PENDING_PAYMENT` + unexpired + seats still held (lazy expiry first); re-use booking total (no client amount); NEW `payments` `INITIATED` new `tran_id`; hold `expiresAt` unaffected; **prior-`INITIATED` handling pending**; re-initiate SSLCommerz; not for CONFIRMED/EXPIRED/PAYMENT_FAILED/MANUAL_REVIEW. no cancellation. CSRF. 
+      operationId: retryPayment
+      x-required-roles: [passenger]
+      x-scope: own booking
+      parameters:
+        - { $ref: '#/components/parameters/ObjectIdPath' }
+      requestBody:
+        required: false
+      responses:
+        '200':
+          description: retry initiated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingPaymentResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: BOOKING_EXPIRED / SEAT_UNAVAILABLE / DUPLICATE_REQUEST
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  # ============ Module 9 — Payment and SSLCommerz Webhooks ============
+  /payments/sslcommerz/ipn:
+    post:
+      tags: [Payment and SSLCommerz Webhooks]
+      summary: SSLCommerz IPN (public, server-to-server)
+      description: |
+        **public; NOT session-trusted; authenticity via server-side verification; `application/x-www-form-urlencoded`.** 
+        lazy expiry → find `payments` by `tran_id` **reject unknown** → **call SSLCommerz validation API** → check **status+amount+currency+txn vs stored+booking** → **payment→PAID (unique providerTxnId; conditional; PAID first)** → conditional `PENDING_PAYMENT→CONFIRMED` (unexpired+seats held) else `MANUAL_REVIEW` → verified failure `PAYMENT_FAILED`+release. 
+        **Never confirm from body; repeated no-op; no invented signature; no payload stored; no auto-refund.** Unverifiable→no change. `MANUAL_REVIEW` safe. No multi-doc txn required. (`docs/ARCHITECTURE.md` §9.)
+      operationId: sslcommerzIpn
+      security: []
+      x-pending: [C-5, U5]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/SslcommerzIpnRequest' }
+      responses:
+        '200': { description: ack; idempotent no-op on repeat }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /payments/sslcommerz/success:
+    get:
+      tags: [Payment and SSLCommerz Webhooks]
+      summary: SSLCommerz browser return (public)
+      description: public; **never confirm from query; verify server-side;** then redirect (frontend target **PENDING U8**); idempotent; `MANUAL_REVIEW`→review page no ticket. owner session OR provider verify for state changes. no auto-refund. 
+      operationId: sslcommerzSuccess
+      security: []
+      x-pending: U8
+      parameters:
+        - name: tran_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '302': { description: redirect to confirmation/ticket or review page (U8 pending); no trust in URL }
+        '200': { description: verified status (if not redirecting); no confirmation from URL alone }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /payments/sslcommerz/fail:
+    get:
+      tags: [Payment and SSLCommerz Webhooks]
+      summary: SSLCommerz fail (public browser)
+      description: |
+        **Security (`docs/ARCHITECTURE.md` §9):** browser-reachable; **don't release another user's seats because URL opened;** require **owner session** OR **verify provider first;** **unverifiable failure changes nothing.** 
+        verified failure → booking `PAYMENT_FAILED` + release seats (+ payment `PAYMENT_FAILED` pending C-5); baseline "mark failed, release seats." no cancellation/refund. ordering vs EXPIRED pending. no invented. 
+      operationId: sslcommerzFail
+      security: []
+      responses:
+        '200': { description: handled if verified + owner; no change if unverifiable }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /payments/sslcommerz/cancel:
+    get:
+      tags: [Payment and SSLCommerz Webhooks]
+      summary: SSLCommerz cancel (public browser)
+      description: passenger cancelled at gateway; same security as /fail; verified-failure → `PAYMENT_FAILED` + release; no `CANCELLED` booking; no cancellation feature; unverifiable→no change. 
+      operationId: sslcommerzCancel
+      security: []
+      responses:
+        '200': { description: handled if verified + owner; no change if unverifiable }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  # ===================== Module 10 — Email Notifications =====================
+  # NO dedicated public email endpoints in approved contract. Resend server-side only.
+  # Triggers (`docs/ARCHITECTURE.md` §10): registration verify; resend verification (/auth/resend-verification);
+  #   booking CONFIRMED (after DB commit; `confirmationEmailSentAt`; no duplicate on repeated IPN; PENDING U1; no PNR);
+  #   MANUAL_REVIEW review notice (no seat; no auto-refund; support follow-up; no pinned field).
+  # Idempotent (`confirmationEmailSentAt`); email failure must not roll back; safe log; resend option; **AR-6 pending; AD-9 no outbox; no cron; no notifications collection; no secrets/PII.**
+  # Resend-confirmation endpoint PENDING (AR-6); not invented. No email-trigger admin endpoints invented.
+
+  # ============ Module 11 / 12 — Operator & Admin Dashboards ============
+  # NO dedicated aggregate dashboard endpoint in approved baseline. Composed of scoped endpoints above.
+  # OPERATOR (module 11; scope `train.operatorId==caller`; →404; no fares/users/payments; no capacity; no cancellation):
+  #   GET /trains, GET /trains/{id}; GET /departures, GET /departures/{id}; POST/PATCH /departures (U3); seat block/unblock (A8);
+  #   GET /departures/{id}/manifest (A12); no trains assigned → empty. KPIs/filters PENDING U6/U7. Not invented.
+  # ADMIN (module 12; full; validated): pinned /users,/users/{id}/role,/trains/:id/operator,/routes,/routes/:id/fare,/trains,/departures,seat block/unblock,/manifest;
+  #   operator creation U4; last-admin pending; route/train/departure delete no-rule; editing U2/AR-8; capacity fixed.
+  #   BOOKING/PAYMENT MONITORING capability approved (read all; MANUAL_REVIEW flagged; provider-unavailable no guessing; no cancellation/refund)
+  #   BUT exact admin list path + filters NOT pinned (U6/U7); **no `/admin/bookings`/`/admin/payments` invented.** MANUAL_REVIEW resolution U5; no endpoint; no `resolved*`.

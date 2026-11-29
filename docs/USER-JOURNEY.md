@@ -238,7 +238,7 @@ Seat availability is **not real-time** (real-time seat maps are out of scope). T
 3. Confirmation shows: booking ID, status, train, route, departure date/time, seat numbers, passenger names, total, currency.
 4. Passenger can reopen the ticket later from booking history.
 
-**Pending U1** — the **format** of the "digital ticket" is not specified: email only, downloadable PDF, QR code, or a human-readable booking reference (instead of a UUID). Do not invent a PNR or QR code.
+**Pending U1** — the **format** of the "digital ticket" is not specified: email only, downloadable PDF, QR code, or a human-readable booking reference (instead of a raw database ID). Do not invent a PNR or QR code.
 
 **States**
 
@@ -416,7 +416,7 @@ Same states as §3.3 and §3.4. Departure edit/delete after bookings — **Pendi
 3. Admin opens **Payments** to see provider transaction status.
 4. Admin identifies `MANUAL_REVIEW` cases (paid but not confirmable).
 
-**Pending U5** — the exact resolution actions for `MANUAL_REVIEW` (confirm manually, mark failed, contact passenger) are **not specified**. The design only says an admin resolves it manually; refunds remain out of scope.
+**Pending U5** — the exact resolution actions for `MANUAL_REVIEW` (contact the passenger, arrange a manual refund outside the app, mark resolved) are **not specified**. The design only says an admin resolves it manually; automatic refunds remain out of scope.
 
 **Pending U6/U7** — filtering rules for admin lists are not specified, and U7 leaves open which booking statuses are shown.
 
@@ -431,7 +431,7 @@ Same states as §3.3 and §3.4. Departure edit/delete after bookings — **Pendi
 | Manual review | Flagged clearly with an explanation | No automatic confirm/refund |
 | Provider data unavailable | "Payment status unavailable" | No guessing |
 
-Admins **cannot** cancel bookings or issue refunds — those features do not exist in the MVP.
+Admins **cannot** cancel bookings or issue refunds in the app; any manual refund happens outside the system.
 
 ---
 
@@ -472,7 +472,7 @@ New, journey-specific gaps found while writing this document:
 
 | ID | Decision needed | Why it matters |
 |---|---|---|
-| U1 | Digital ticket format and human-readable booking reference | Email only? PDF? QR? UUID vs PNR |
+| U1 | Digital ticket format and human-readable booking reference | Email only? PDF? QR? raw ID vs PNR |
 | U2 | May a departure with confirmed bookings be edited or deleted? | Changing time/route after sale affects passengers |
 | U3 | Exact operator CRUD rights on schedules | Create vs edit-only vs delete |
 | U4 | Admin creates operators, or promotes registered users? | User-management flow |
