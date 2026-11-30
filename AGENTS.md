@@ -23,7 +23,7 @@ Read as needed (companions, **not** new approval; pending items inside stay pend
 
 Source-of-truth ordering: `docs/requirements.md` (what; binding) → `docs/USER-JOURNEY.md` → `docs/ARCHITECTURE.md` → `docs/design.md` §4 + `docs/DATABASE.md` + `docs/API.md`/`docs/openapi.yaml` → `docs/ACCEPTANCE-CRITERIA.md`. `AGENTS.md` governs **how**.
 
-**Current state (verified).** **No application code.** No `package.json`, no lockfile, no `README`, no `apps/`/`src/`/`packages/`, no CI, no `.gitignore`, no other instruction files, no `opencode.json`/`.opencode`. No `lint`/`typecheck`/`test`/`build`/`db:*` commands are defined; per §10 say so instead of guessing. The only runnable targets are documentation checks you run explicitly. `docs/ARCHITECTURE.md` §12/§13 (monorepo `apps/web`+`apps/api`, scripts `dev/build/lint/typecheck/test/db:indexes/db:seed`, `pnpm`) is a **proposal** (`AD-1`, etc.), not yet scaffolded; do not treat those commands as existing.
+**Current state (verified).** **No application source code.** Root structure includes `api/`, `web/`, `docs/`, `AGENTS.md`, `skills-lock.json`, `.agents/`, `.opencode/`. `api/` contains `package.json`, `package-lock.json`, installed `node_modules/`, and empty `src/api/{application,infrastructure,modules,platform}`; no app source generated. `docs/` contains only project documentation + `docs/planning/*` + `docs/design/*`; `docs/node_modules` moved to `api/node_modules`. No root `package.json`; no `README`, no `apps/`, no root `src/`, no `packages/`, no CI, no `.gitignore`. `api/package.json` + `api/package-lock.json` preserved; dependencies installed inside `api/` using existing package files; no dependency added/removed. No real `lint`/`typecheck`/`test`/`build`/`db:*` commands are defined; `api/package.json` contains an npm-init placeholder `test` that exits `1`, not a test suite; per §10 say so instead of guessing. The only runnable targets are documentation checks you run explicitly. `docs/ARCHITECTURE.md` §12/§13 (monorepo `apps/web`+`apps/api`, scripts `dev/build/lint/typecheck/test/db:indexes/db:seed`, `pnpm`) is a **proposal** (`AD-1`, etc.), not yet scaffolded; do not treat those commands as existing; actual `api/`+`web/` structure does not change approved architecture.
 
 Stack: Next.js + TypeScript, Express + TypeScript, MongoDB Atlas + Mongoose, Tailwind CSS + shadcn/ui, Vercel, SSLCommerz, Resend.
 
@@ -107,7 +107,7 @@ These are the highest-priority constraints. When in doubt, choose correctness ov
 
 ## 10. Verification and reporting
 
-Before claiming completion, run the project's own checks (typecheck, lint, tests, build) and confirm the output. If a command or script is not defined, say so instead of guessing. **Currently no `package.json`, no app code, no `lint`/`typecheck`/`test`/`build`/`db:*`, no `README`, no CI; nothing to run; say so. Do not invent commands. `docs/planning/` time estimates are not commitments; no checks are defined there.**
+Before claiming completion, run the project's own checks (typecheck, lint, tests, build) and confirm the output. If a command or script is not defined, say so instead of guessing. **Currently no application source code; no root `package.json`; `api/package.json` + `api/package-lock.json` exist; no real `lint`/`typecheck`/`test`/`build`/`db:*`, no `README`, no CI; `api/package.json` has an npm-init placeholder `test` that exits `1`, not a test suite; nothing to run for real checks; say so. Do not invent commands. `docs/planning/` time estimates are not commitments; no checks are defined there.**
 
 Report back with:
 
