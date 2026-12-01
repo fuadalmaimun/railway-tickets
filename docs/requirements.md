@@ -7,7 +7,8 @@ If this document and the code disagree, the document wins until it is explicitly
 
 ## Goal
 
-A simple railway ticket booking system: passengers search trains, book seats, pay online, and receive a confirmation email. Operators and admins manage the service. Deliberately small scope — simple to medium complexity.
+A simple railway ticket booking system: passengers search trains, book seats, pay online, and receive a confirmation email. Operators and admins manage the service. Deliberately smal
+l scope — simple to medium complexity.
 
 ## In scope
 
