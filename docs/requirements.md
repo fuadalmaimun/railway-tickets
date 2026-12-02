@@ -88,3 +88,4 @@ Some implementation-level questions are still open (currency, seat numbering, pa
 - There are no cancellation paths. Automatic refunds and a refund dashboard are out of scope; any manual refund happens outside the application.
 
 Anything not listed above is unspecified. Ask before implementing it.
+P
