@@ -1,20 +1,24 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { AnimatePresence, motion } from "motion/react"
 import {
   ArrowRight,
+  ChevronDown,
   ChevronRight,
+  LayoutDashboard,
   LoaderCircle,
   LogOut,
   Menu,
+  Ticket,
   X,
 } from "lucide-react"
 
 import { BrandMark } from "@/components/brand-mark"
 import { authClient } from "@/lib/auth-client"
+import { isDashboardRole } from "@/lib/dashboard"
 import { cn } from "@/lib/utils"
 
 const navigation = [
@@ -25,6 +29,9 @@ const navigation = [
 ]
 
 const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1]
+
+const menuItemClass =
+  "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-rail-950 focus-visible:bg-slate-100/80 focus-visible:text-rail-950 focus-visible:outline-none"
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href)
@@ -57,8 +64,12 @@ export function Navbar() {
   const pathname = usePathname()
   const router = useRouter()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const userMenuRef = useRef<HTMLDivElement>(null)
   const { data: session, isPending } = authClient.useSession()
+
+  const canOpenDashboard = isDashboardRole(session?.user.role)
 
   async function handleSignOut() {
     setSigningOut(true)
@@ -66,11 +77,41 @@ export function Navbar() {
     setSigningOut(false)
 
     if (!error) {
+      setUserMenuOpen(false)
       setMenuOpen(false)
       router.push("/")
       router.refresh()
     }
   }
+
+  useEffect(() => {
+    if (!userMenuOpen) {
+      return
+    }
+
+    function handlePointerDown(event: PointerEvent) {
+      if (
+        userMenuRef.current &&
+        !userMenuRef.current.contains(event.target as Node)
+      ) {
+        setUserMenuOpen(false)
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setUserMenuOpen(false)
+      }
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown)
+    document.addEventListener("keydown", handleKeyDown)
+
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown)
+      document.removeEventListener("keydown", handleKeyDown)
+    }
+  }, [userMenuOpen])
 
   useEffect(() => {
     if (!menuOpen) {
@@ -147,14 +188,29 @@ export function Navbar() {
           </nav>
 
           <div className="ml-auto hidden items-center gap-1.5 lg:flex">
+            {!isPending && canOpenDashboard ? (
+              <Link
+                href="/dashboard"
+                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/80 px-3.5 text-[13px] font-semibold text-rail-950 transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-rail-500/40 focus-visible:ring-offset-2 focus-visible:outline-none"
+              >
+                <LayoutDashboard className="size-4" strokeWidth={1.9} />
+                Dashboard
+              </Link>
+            ) : null}
             {isPending ? (
               <div
                 aria-hidden="true"
                 className="h-10 w-48 animate-pulse rounded-full bg-slate-100"
               />
             ) : session ? (
-              <>
-                <div className="flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/80 py-1 pr-2.5 pl-1">
+              <div ref={userMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={userMenuOpen}
+                  onClick={() => setUserMenuOpen((open) => !open)}
+                  className="flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/80 py-1 pr-2 pl-1 transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-rail-500/40 focus-visible:ring-offset-2 focus-visible:outline-none"
+                >
                   <span className="grid size-8 shrink-0 place-items-center rounded-full bg-rail-950 text-[11px] font-semibold text-white">
                     {getInitials(session.user.name, session.user.email)}
                   </span>
@@ -164,21 +220,82 @@ export function Navbar() {
                   <span className="rounded-full bg-signal-400/20 px-2 py-0.5 text-[9.5px] font-bold tracking-[0.1em] text-rail-900 uppercase">
                     {getRoleLabel(session.user.role)}
                   </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  disabled={signingOut}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-slate-500 transition-colors hover:bg-slate-100/80 hover:text-rail-950 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-rail-500/40 focus-visible:ring-offset-2 focus-visible:outline-none"
-                >
-                  {signingOut ? (
-                    <LoaderCircle className="size-3.5 animate-spin" />
-                  ) : (
-                    <LogOut className="size-3.5" />
-                  )}
-                  {signingOut ? "Signing out..." : "Log out"}
+                  <ChevronDown
+                    className={cn(
+                      "size-3.5 text-slate-400 transition-transform duration-200",
+                      userMenuOpen && "rotate-180"
+                    )}
+                    strokeWidth={2}
+                  />
                 </button>
-              </>
+
+                <AnimatePresence>
+                  {userMenuOpen ? (
+                    <motion.div
+                      role="menu"
+                      aria-label="Account"
+                      initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                      transition={{ duration: 0.18, ease: EASE }}
+                      className="absolute top-full right-0 z-50 mt-2 w-64 origin-top-right overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-[0_24px_60px_-24px_rgba(7,27,47,0.4)]"
+                    >
+                      <div className="px-3 py-2.5">
+                        <p className="truncate text-[13px] font-semibold text-rail-950">
+                          {session.user.name}
+                        </p>
+                        <p className="mt-0.5 truncate text-[11.5px] text-slate-400">
+                          {session.user.email}
+                        </p>
+                        <span className="mt-2 inline-block rounded-full bg-signal-400/20 px-2 py-0.5 text-[9px] font-bold tracking-[0.1em] text-rail-900 uppercase">
+                          {getRoleLabel(session.user.role)}
+                        </span>
+                      </div>
+
+                      <div className="my-1 h-px bg-slate-100" />
+
+                      {canOpenDashboard ? (
+                        <Link
+                          href="/dashboard"
+                          role="menuitem"
+                          onClick={() => setUserMenuOpen(false)}
+                          className={menuItemClass}
+                        >
+                          <LayoutDashboard className="size-4" strokeWidth={1.9} />
+                          Dashboard
+                        </Link>
+                      ) : null}
+
+                      <Link
+                        href="/bookings"
+                        role="menuitem"
+                        onClick={() => setUserMenuOpen(false)}
+                        className={menuItemClass}
+                      >
+                        <Ticket className="size-4" strokeWidth={1.9} />
+                        My bookings
+                      </Link>
+
+                      <div className="my-1 h-px bg-slate-100" />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handleSignOut}
+                        disabled={signingOut}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-slate-500 transition-colors hover:bg-red-50 hover:text-red-600 focus-visible:bg-red-50 focus-visible:text-red-600 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {signingOut ? (
+                          <LoaderCircle className="size-4 animate-spin" />
+                        ) : (
+                          <LogOut className="size-4" strokeWidth={1.9} />
+                        )}
+                        {signingOut ? "Signing out..." : "Log out"}
+                      </button>
+                    </motion.div>
+                  ) : null}
+                </AnimatePresence>
+              </div>
             ) : (
               <>
                 <Link
@@ -286,6 +403,16 @@ export function Navbar() {
                           </p>
                         </div>
                       </div>
+                      {canOpenDashboard ? (
+                        <Link
+                          href="/dashboard"
+                          onClick={() => setMenuOpen(false)}
+                          className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-full bg-rail-950 text-[14px] font-semibold text-white shadow-[0_8px_20px_-10px_rgba(7,27,47,0.8)] transition-colors hover:bg-rail-800 focus-visible:ring-2 focus-visible:ring-rail-500/50 focus-visible:ring-offset-2 focus-visible:outline-none"
+                        >
+                          <LayoutDashboard className="size-4" strokeWidth={1.9} />
+                          Dashboard
+                        </Link>
+                      ) : null}
                       <button
                         type="button"
                         onClick={handleSignOut}
