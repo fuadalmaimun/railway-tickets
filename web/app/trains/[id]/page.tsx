@@ -1,17 +1,15 @@
 import type { Metadata } from "next"
+import { headers } from "next/headers"
 import Link from "next/link"
-import { notFound } from "next/navigation"
-import { ArrowLeft, Clock, MapPin, Ticket, Users } from "lucide-react"
+import { notFound, redirect } from "next/navigation"
+import { ArrowLeft, Clock, MapPin } from "lucide-react"
 
+import { BookingForm } from "@/components/booking-form"
 import { Navbar } from "@/components/navbar"
-import { buttonVariants } from "@/components/ui/button"
-import {
-  offDayLabel,
-  shortDuration,
-  stopLabel,
-} from "@/lib/train-format"
+import { auth } from "@/lib/auth"
+import { buildAuthHref } from "@/lib/redirect"
+import { shortDuration, stopLabel } from "@/lib/train-format"
 import { getTrainById } from "@/lib/trains"
-import { cn } from "@/lib/utils"
 
 export const metadata: Metadata = {
   title: "Book a train | RailWay",
@@ -23,28 +21,13 @@ type BookingPageProps = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }
 
-const dateFormatter = new Intl.DateTimeFormat("en", {
-  dateStyle: "medium",
-  timeZone: "UTC",
-})
-
 function firstValue(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value
 }
 
 function parsePassengerCount(value: string | undefined) {
   const count = Number.parseInt(value ?? "", 10)
-  return Number.isFinite(count) && count > 0 ? count : 1
-}
-
-function formatTravelDate(value: string) {
-  if (!value) {
-    return null
-  }
-
-  const date = new Date(`${value}T00:00:00.000Z`)
-
-  return Number.isNaN(date.getTime()) ? value : dateFormatter.format(date)
+  return Number.isFinite(count) && count > 0 ? Math.min(count, 100) : 1
 }
 
 export default async function BookingPage({
@@ -53,6 +36,21 @@ export default async function BookingPage({
 }: BookingPageProps) {
   const { id } = await params
   const query = await searchParams
+  const session = await auth.api.getSession({ headers: await headers() })
+
+  if (!session) {
+    const preservedQuery = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) {
+      const singleValue = firstValue(value)
+      if (singleValue !== undefined) {
+        preservedQuery.set(key, singleValue)
+      }
+    }
+    const qs = preservedQuery.toString()
+    const currentPath = `/trains/${encodeURIComponent(id)}${qs ? `?${qs}` : ""}`
+    redirect(buildAuthHref("/login", currentPath))
+  }
+
   const train = await getTrainById(id)
 
   if (!train) {
@@ -63,7 +61,6 @@ export default async function BookingPage({
   const to = (firstValue(query.to) ?? "").trim()
   const date = (firstValue(query.date) ?? "").trim()
   const passengers = parsePassengerCount(firstValue(query.passengers))
-  const offDay = offDayLabel(train.runningDays)
 
   const backQuery = new URLSearchParams()
   if (from) {
@@ -78,13 +75,11 @@ export default async function BookingPage({
   backQuery.set("passengers", String(passengers))
 
   const backHref = `/trains?${backQuery.toString()}`
-  const travelDate = formatTravelDate(date)
-  const offDayValue = offDay ? offDay.replace(/^Off day: /, "") : "Not set"
 
   return (
     <div className="min-h-svh bg-paper">
       <Navbar />
-      <main className="mx-auto w-full max-w-[900px] px-4 py-8 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-[1080px] px-4 py-8 sm:px-6 lg:px-8">
         <Link
           href={backHref}
           className="inline-flex items-center gap-1.5 rounded-full border border-rail-200 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-600 shadow-sm transition-colors hover:border-rail-300 hover:text-rail-950 focus-visible:ring-2 focus-visible:ring-rail-500/40 focus-visible:outline-none"
@@ -181,66 +176,14 @@ export default async function BookingPage({
           </ul>
         </section>
 
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <section className="rounded-[18px] border border-rail-100 bg-white p-5">
-            <h2 className="text-[14px] font-semibold text-rail-950">
-              Journey details
-            </h2>
-            <dl className="mt-3 space-y-2 text-[12.5px]">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-slate-500">Journey date</dt>
-                <dd className="font-medium text-rail-950">
-                  {travelDate ?? "Not selected"}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-slate-500">Passengers</dt>
-                <dd className="flex items-center gap-1.5 font-medium text-rail-950">
-                  <Users className="size-3.5 text-rail-400" strokeWidth={1.9} />
-                  {passengers}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-slate-500">Off day</dt>
-                <dd className="font-medium text-rail-950">{offDayValue}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-slate-500">Route</dt>
-                <dd className="text-right font-medium text-rail-950">
-                  {train.route.source}
-                  {train.route.destination
-                    ? ` → ${train.route.destination}`
-                    : ""}
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          <section className="rounded-[18px] border border-dashed border-rail-200 bg-rail-50/60 p-5">
-            <span className="grid size-9 place-items-center rounded-xl bg-white text-rail-500 ring-1 ring-rail-100">
-              <Ticket className="size-4" strokeWidth={1.9} />
-            </span>
-            <h2 className="mt-2 text-[14px] font-semibold text-rail-950">
-              Seat selection
-            </h2>
-            <p className="mt-1 text-[12px] leading-relaxed text-slate-500">
-              Seat selection and payment are not connected yet. Your train and
-              search details are ready here for that step.
-            </p>
-          </section>
-        </div>
-
-        <div className="mt-4 flex justify-end">
-          <Link
-            href={backHref}
-            className={cn(
-              buttonVariants({ variant: "outline" }),
-              "h-9 rounded-lg border-rail-200 bg-white px-4 text-[12px] font-semibold text-rail-900 hover:bg-rail-50"
-            )}
-          >
-            Change train
-          </Link>
-        </div>
+        <BookingForm
+          train={train}
+          defaultDate={date}
+          defaultFrom={from}
+          defaultTo={to}
+          defaultPassengers={passengers}
+          backHref={backHref}
+        />
       </main>
     </div>
   )

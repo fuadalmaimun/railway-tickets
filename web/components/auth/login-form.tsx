@@ -14,6 +14,7 @@ import {
 } from "lucide-react"
 
 import { authClient } from "@/lib/auth-client"
+import { buildAuthHref, getSafeRedirectPath } from "@/lib/redirect"
 import { cn } from "@/lib/utils"
 
 import { Field, inputClassName } from "./form-field"
@@ -64,8 +65,11 @@ function getSignInError(error: {
   return error.message || "We could not sign you in. Please try again."
 }
 
-export function LoginForm() {
+export function LoginForm({ redirectTo = "/" }: { redirectTo?: string }) {
   const router = useRouter()
+  const safeRedirect = getSafeRedirectPath(redirectTo)
+  const registerHref = buildAuthHref("/register", safeRedirect)
+  const hasBookingRedirect = safeRedirect.startsWith("/trains/")
   const [values, setValues] = useState<FormValues>(initialValues)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -103,7 +107,7 @@ export function LoginForm() {
       return
     }
 
-    router.push("/")
+    router.push(safeRedirect)
     router.refresh()
   }
 
@@ -117,6 +121,24 @@ export function LoginForm() {
       transition={{ duration: 0.4, ease: EASE }}
       className="rounded-[28px] border border-white/80 bg-white p-6 shadow-[0_30px_80px_-40px_rgba(7,27,47,0.35)] ring-1 ring-rail-950/[0.04] sm:p-8"
     >
+      <nav
+        aria-label="Authentication mode"
+        className="mb-6 grid grid-cols-2 gap-1 rounded-full border border-slate-200/80 bg-paper p-1"
+      >
+        <span
+          aria-current="page"
+          className="inline-flex h-9 items-center justify-center rounded-full bg-rail-950 text-[13px] font-semibold text-white shadow-xs"
+        >
+          Sign in
+        </span>
+        <Link
+          href={registerHref}
+          className="inline-flex h-9 items-center justify-center rounded-full text-[13px] font-semibold text-slate-600 transition-colors hover:text-rail-950"
+        >
+          Sign up
+        </Link>
+      </nav>
+
       <p className="text-[11px] font-semibold tracking-[0.18em] text-rail-500 uppercase">
         Passenger account
       </p>
@@ -124,7 +146,9 @@ export function LoginForm() {
         Welcome back
       </h2>
       <p className="mt-2.5 text-[14px] leading-relaxed text-slate-500">
-        Sign in to manage your bookings and continue your journey.
+        {hasBookingRedirect
+          ? "Sign in or create an account to continue to your train booking."
+          : "Sign in to manage your bookings and continue your journey."}
       </p>
 
       <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
@@ -208,7 +232,7 @@ export function LoginForm() {
       <div className="mt-5 border-t border-slate-100 pt-5 text-center text-[13px] text-slate-500">
         New to RailWay?{" "}
         <Link
-          href="/register"
+          href={registerHref}
           className="font-semibold text-rail-950 underline-offset-4 transition-colors hover:text-rail-600 hover:underline"
         >
           Create a passenger account

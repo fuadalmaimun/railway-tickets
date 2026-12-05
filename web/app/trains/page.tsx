@@ -1,9 +1,11 @@
 import type { Metadata } from "next"
+import { headers } from "next/headers"
 import { AlertCircle, SearchX } from "lucide-react"
 
 import { BookingSearch } from "@/components/booking-search"
 import { Navbar } from "@/components/navbar"
 import { TrainResults } from "@/components/train-results"
+import { auth } from "@/lib/auth"
 import { searchTrains } from "@/lib/trains"
 
 export const metadata: Metadata = {
@@ -54,7 +56,10 @@ export default async function TrainsPage({ searchParams }: TrainsPageProps) {
   const date = (firstValue(params.date) ?? "").trim()
   const hasFilters = Boolean(from || to || date)
   const passengers = parsePassengerCount(firstValue(params.passengers))
-  const result = await loadTrains({ from, to, date })
+  const [result, session] = await Promise.all([
+    loadTrains({ from, to, date }),
+    auth.api.getSession({ headers: await headers() }),
+  ])
 
   const searchQuery = new URLSearchParams()
   if (from) {
@@ -91,6 +96,7 @@ export default async function TrainsPage({ searchParams }: TrainsPageProps) {
                 trains={result.trains}
                 filterLabel={hasFilters ? filterParts.join(" · ") : null}
                 searchQuery={searchQuery.toString()}
+                isAuthenticated={Boolean(session)}
               />
             ) : (
               <div className="flex flex-col items-center gap-2 rounded-[20px] border border-rail-100 bg-white px-6 py-12 text-center shadow-[0_18px_45px_-38px_rgba(7,27,47,0.45)]">

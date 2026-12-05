@@ -5,6 +5,8 @@ import Link from "next/link"
 import { ArrowRight } from "lucide-react"
 
 import { buttonVariants } from "@/components/ui/button"
+import { authClient } from "@/lib/auth-client"
+import { buildAuthHref } from "@/lib/redirect"
 import type { TrainSearchResult } from "@/lib/trains"
 import {
   durationMinutes,
@@ -18,6 +20,7 @@ type TrainResultsProps = {
   trains: TrainSearchResult[]
   filterLabel?: string | null
   searchQuery?: string
+  isAuthenticated?: boolean
 }
 
 const SORTS = [
@@ -81,8 +84,11 @@ export function TrainResults({
   trains,
   filterLabel,
   searchQuery = "",
+  isAuthenticated = false,
 }: TrainResultsProps) {
   const [sort, setSort] = useState<SortKey>("departure")
+  const { data: session, isPending } = authClient.useSession()
+  const isSignedIn = isPending ? isAuthenticated : Boolean(session)
   const sortedTrains = sortTrains(trains, sort)
   const sortLabel = SORTS.find((option) => option.id === sort)?.label
   const timedTrains = trains.filter((train) => durationMinutes(train.duration))
@@ -140,6 +146,9 @@ export function TrainResults({
           const bookingHref = `/trains/${encodeURIComponent(train.id)}${
             searchQuery ? `?${searchQuery}` : ""
           }`
+          const targetHref = isSignedIn
+            ? bookingHref
+            : buildAuthHref("/login", bookingHref)
 
           return (
             <li key={train.id}>
@@ -236,7 +245,7 @@ export function TrainResults({
                   </ul>
 
                   <Link
-                    href={bookingHref}
+                    href={targetHref}
                     className={cn(
                       buttonVariants(),
                       "h-9 gap-1.5 rounded-lg bg-rail-950 px-4 text-[12px] font-semibold text-white hover:bg-rail-800"
