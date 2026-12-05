@@ -9,7 +9,6 @@ import {
   Receipt,
   Route as RouteIcon,
   Ticket,
-  TrainFront,
 } from "lucide-react"
 
 import { requireDashboardHref } from "@/lib/dashboard-session"
@@ -32,22 +31,6 @@ const sections: Record<string, Section> = {
       "List every route with its origin, destination, and active state.",
       "Create and edit a route.",
       "Reject duplicate routes with a clear message.",
-    ],
-  },
-  trains: {
-    title: "Trains",
-    description: "Register trains and decide which operator runs each one.",
-    operatorDescription:
-      "The trains assigned to you. Train records are managed by an admin.",
-    icon: TrainFront,
-    planned: [
-      "List trains with their code, name, and assigned operator.",
-      "Create and edit a train.",
-      "Assign or clear an operator.",
-    ],
-    operatorPlanned: [
-      "View the trains assigned to you.",
-      "Open a train to see its departures.",
     ],
   },
   fares: {

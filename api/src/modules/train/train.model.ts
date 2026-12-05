@@ -1,4 +1,4 @@
-import { ObjectId } from "mongodb";
+import type { ObjectId } from "mongodb";
 import { db } from "../../config/db.ts";
 
 export interface Train {
@@ -6,33 +6,8 @@ export interface Train {
   code: string;
   name: string;
   operatorId: ObjectId | null;
-  trainType: string;
-  description: string;
-
-  route: {
-    source: string;
-    destination: string;
-    stops: string[];
-    distance: number;
-  };
-
-  schedule: {
-    departureTime: string;
-    arrivalTime: string;
-    duration: string;
-    runningDays: string[];
-  };
-
-  facilities: string[];
-
-  seatClasses: {
-    className: string;
-    totalSeats: number;
-    ticketPrice: number;
-  }[];
-
-  totalSeats: number;
-  isActive: boolean;
+  /** The user who created the train. Operators can only access their own. */
+  createdBy: ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }

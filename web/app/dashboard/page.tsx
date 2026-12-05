@@ -51,7 +51,7 @@ export default async function DashboardPage() {
             <p className="mt-3 max-w-lg text-[13.5px] leading-relaxed text-white/55">
               {isAdmin
                 ? "A single shell for the platform: people and roles, the route and train catalog, fares, departures, and booking monitoring."
-                : "Manage the trains assigned to you and their schedules. Other operators' trains, fares, users, and payments stay out of scope."}
+                : "Manage the trains you created and their schedules. Other operators' trains, fares, users, and payments stay out of scope."}
             </p>
           </div>
 
@@ -77,8 +77,7 @@ export default async function DashboardPage() {
                 Scope
               </p>
               <p className="mt-1 max-w-[230px] text-[12.5px] leading-relaxed text-white/70">
-                Only trains where you are the assigned operator. No fares, users, or
-                payments.
+                Only trains you created. No fares, users, or payments.
               </p>
             </div>
           )}

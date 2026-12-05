@@ -113,7 +113,7 @@ String enums, **UPPERCASE**, validated. Pinned values:
 
 ### Immutability & no deletion
 
-- **No soft-delete, no cancellation flag, no `archived`.** No cancellation paths exist. (`requirements.md`.) Route/train edit/delete rights are scoped admin-only (+pending U3 for operators); **departure edit/delete after bookings is PENDING U2** with `ARCHITECTURE.md` AR-8 safe proposal (refuse `departureAt`/`routeId` edits once any booking exists; no departure deletion; no `departure.status`). Not finalized here.
+- **No soft-delete, no cancellation flag, no `archived`.** No cancellation paths exist. (`requirements.md`.) Train create/edit/delete is scoped to the creating operator (own) or admin; **operator departure CRUD remains pending U3**; **departure edit/delete after bookings is PENDING U2** with `ARCHITECTURE.md` AR-8 safe proposal (refuse `departureAt`/`routeId` edits once any booking exists; no departure deletion; no `departure.status`). Not finalized here.
 - Booking **seat lines + fare snapshot are immutable** once created. Fare changes never rewrite bookings. Seat holds are cleared/released but seat structure (100 unique numbers) never changes; capacity is never editable. (`ARCHITECTURE.md` §8; `requirements.md`.)
 - `emailVerifiedAt`, `tokenHash`, `usedAt`, `expiresAt` set by server only.
 
@@ -133,7 +133,7 @@ String enums, **UPPERCASE**, validated. Pinned values:
 | `email_verification_tokens` | Hashed single-use email-verification tokens (supporting; `ARCHITECTURE.md` §5/§7) | `userId → users` | `tokenHash` | TTL `expiresAt`; `userId` |
 | `routes` | Origin→destination pairs; active flag; carries no fare | — | `(origin, destination)` | `active`; `origin`; `destination` |
 | `fares` | One fare per route; integer minor units + currency (supporting; `ARCHITECTURE.md` §7) | `routeId → routes` | `routeId` | — |
-| `trains` | Train; unique code; optional single operator | `operatorId → users` (nullable; **PENDING A7**; `users.role=operator`) | `code` | `operatorId` |
+| `trains` | Train; unique code; creator-owned; optional single operator | `createdBy → users`; `operatorId → users` (nullable; **PENDING A7**; `users.role=operator`) | `code` | `createdBy`; `operatorId` |
 | `departures` | Scheduled dated departure (`schedule`); embeds `seats[100]`; `routeId`,`trainId` | `trainId → trains`; `routeId → routes`; `seats[].bookingId → bookings` (nullable) | `(trainId, departureAt)` | `(routeId, departureAt)`; `seats.bookingId`; `seats.status` (see §23) |
 | `bookings` | One passenger booking on one departure; ≥1 seat; fare snapshot; hold `expiresAt`; status | `userId → users`; `departureId → departures`; `seats[].seatNumber` ↔ `departures.seats[].number`; seats reference back via `departure.seats[].bookingId` | none beyond `_id` (duplicate seat prevention is on `departures`, §18) | `(userId, createdAt)`; `(status, expiresAt)`; `(departureId, status)`; `(userId, status)` |
 | `payments` | Payment attempts for a booking; provider txn; idempotent | `bookingId → bookings` | `providerTxnId` (and `(provider, providerTxnId)`, see §25) | `bookingId`; `(bookingId, status)`; `status`; `providerTxnId` |
@@ -352,7 +352,8 @@ The task wording ("Routes and Stations") conflicts with the approved docs. Two w
 | `_id` | ObjectId | auto | — | |
 | `code` | string | yes | `trim`, non-empty, **unique**; case handling at boundary; max length | duplicate train code rejected (`USER-JOURNEY.md` 4.3). |
 | `name` | string | yes | `trim`, non-empty, max length | |
-| `operatorId` | ObjectId (ref `users`) \| null | optional | if set, references a `users` doc with `role=operator`; **PENDING A7** | proposed **one operator per train**; nullable; operators see only own trains; admin assigns (`POST /trains/:id/operator`; **U4 pending**); operator can read own trains only; no access to fares/users. |
+| `operatorId` | ObjectId (ref `users`) \| null | optional | if set, references a `users` doc with `role=operator`; **PENDING A7** | proposed **one operator per train**; nullable; operator-created trains set it to the creator; admin assigns (`POST /trains/:id/operator`; **U4 pending**); no access to fares/users. |
+| `createdBy` | ObjectId (ref `users`) | yes | set from the session on create; never client-supplied | ownership root for operator train CRUD: operators read/edit/delete only trains where `createdBy == caller`; admin unrestricted. |
 | `createdAt` / `updatedAt` | Date (UTC) | auto | `timestamps` | |
 
 **Not stored:** capacity (fixed 100 per `departure`, not per train); routes list (per `departure`); fares; seat-class info (no seat classes); operator list (single `operatorId`, A7 pending); departure list (on `departures`).
@@ -360,7 +361,8 @@ The task wording ("Routes and Stations") conflicts with the approved docs. Two w
 ### Relationships
 
 - `1 train : N departures` (`departures.trainId`).
-- `1 train : 0..1 operator user` (`operatorId`; A7 pending); operator scope root for RBAC.
+- `1 train : 0..1 operator user` (`operatorId`; A7 pending); departure scope root for RBAC.
+- `1 train : 1 creator user` (`createdBy`); operator train-CRUD ownership root.
 - Train runs routes only via `departures.routeId`.
 
 ### Unique constraints
@@ -369,12 +371,12 @@ The task wording ("Routes and Stations") conflicts with the approved docs. Two w
 
 ### Indexes
 
-- `{ code: 1 }` unique; `{ operatorId: 1 }`. (`ARCHITECTURE.md` §7.)
+- `{ code: 1 }` unique; `{ createdBy: 1 }`; `{ operatorId: 1 }`. (`ARCHITECTURE.md` §7.)
 
 ### Example
 
 ```json
-{ "_id": "ObjectId('…')", "code": "DHK-CTG-1", "name": "Sylhet Mail", "operatorId": null,
+{ "_id": "ObjectId('…')", "code": "DHK-CTG-1", "name": "Sylhet Mail", "operatorId": null, "createdBy": "ObjectId('…')",
   "createdAt": "2026-11-29T00:00:00.000Z", "updatedAt": "2026-11-29T00:00:00.000Z" }
 ```
 
@@ -618,7 +620,8 @@ create ──► PENDING_PAYMENT ──(verified payment + hold active + seats h
 
 ```
 users (passenger) 1 ──< N bookings.userId
-users (operator)  1 ──< N trains.operatorId            (PENDING A7)
+users (operator)  1 ──< N trains.createdBy             (train CRUD ownership)
+users (operator)  1 ──< N trains.operatorId            (PENDING A7; departure scope)
 bookings          N ──1 departures.departureId
 bookings          N ──1 users.userId
 departures        N ──1 trains.trainId
@@ -775,7 +778,7 @@ How it works in schema:
 | `email_verification_tokens` | `tokenHash` | `userId`, `expiresAt` | **`expiresAt`** |
 | `routes` | `(origin, destination)` | `active`, `origin`, `destination` | — |
 | `fares` | `routeId` | — | — |
-| `trains` | `code` | `operatorId` | — |
+| `trains` | `code` | `createdBy`, `operatorId` | — |
 | `departures` | `(trainId, departureAt)` | `(routeId, departureAt)`, `seats.bookingId`, `seats.status` | — |
 | `bookings` | (`_id`) | `(userId, createdAt)`, `(status, expiresAt)`, `(departureId, status)`, `(userId, status)`, `status` | **not TTL** |
 | `payments` | `providerTxnId` (+ `(provider, providerTxnId)` opt) | `bookingId`, `(bookingId, status)`, `status` | — |
@@ -802,7 +805,7 @@ Cross-checking the five required docs + `AGENTS.md`. (Not recreating docs; citin
 | C-10 | **A4** recurring vs concrete departures; task says "**Schedules**". | `design.md` A4; `ARCHITECTURE.md`; `USER-JOURNEY.md` | `departures` concrete dated; **no recurrence**; **A4 pending**. |
 | C-11 | Seat numbering **A5** proposed integers 1–100 vs cap-100 binding; task says "seat availability". | `design.md` A5; `ARCHITECTURE.md` §8; `requirements.md` | `number` 1..100; **A5 format pending**; cap-100 binding. |
 | C-12 | Passenger fields **A6** proposed one `passengerName`, no age/gender/ID; not approved. | `design.md` A6; `USER-JOURNEY.md` 2.4 | `passengerName` required; **no extras; A6 pending**. |
-| C-13 | Operator assignment **A7** proposed one operator/train nullable vs not finalized; **U4** operator creation pending. | `design.md` A7; `USER-JOURNEY.md` U4; `ARCHITECTURE.md` | `trains.operatorId` nullable; **A7/U4 pending**. |
+| C-13 | Operator assignment **A7** proposed one operator/train nullable vs not finalized; **U4** operator account provisioning pending. Operator-created trains are approved by product direction and set `operatorId = createdBy`. | `design.md` A7; `USER-JOURNEY.md` U4; `ARCHITECTURE.md` | `trains.operatorId` nullable; `createdBy` required; **A7/U4 pending**. |
 | C-14 | Departure edit/delete after bookings **U2/AR-8** unspecified; A13 departure cancellation proposed + pending vs hard non-goal **ticket** cancellation. | `USER-JOURNEY.md` U2; `ARCHITECTURE.md` AR-8/A13; `requirements.md` | safe proposal noted; **no `departure.status`**; **not invented**. |
 | C-15 | **A1** currency + money-unit name proposed **BDT + poisha**; integer-minor-units + explicit currency confirmed; value not. | `design.md` A1; `AGENTS.md` §7; `ARCHITECTURE.md` §7 | integer minor units + `currency`; **value pending**; nothing hardcoded; examples use `BDT` marked illustrative. |
 | C-16 | **A10** timezone: proposed `Asia/Dhaka` display + UTC storage vs not confirmed. | `design.md` A10; `ARCHITECTURE.md` §7 | **UTC storage confirmed**; display/search tz **pending**; no tz field. |

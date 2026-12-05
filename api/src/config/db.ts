@@ -14,7 +14,7 @@ export const connectToMongoDB = async () => {
   }
 };
 
-export const db = client.db("railwayDB")
+export const db = client.db(process.env.MONGODB_DB ?? "railwayDB")
 
 export async function disconnectFromMongodb() {
     await client.close()

@@ -62,7 +62,7 @@ export const dashboardLinks: DashboardLink[] = [
     group: "Operations",
     roles: ["admin", "operator"],
     description: "Register trains and assign them to an operator.",
-    operatorDescription: "View the trains assigned to you.",
+    operatorDescription: "View and manage the trains you created.",
   },
   {
     label: "Fares",

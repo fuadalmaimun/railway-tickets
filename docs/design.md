@@ -125,7 +125,7 @@ Shared resources, scoped by RBAC. Operators are restricted to their own trains/d
 |---|---|---|---|---|
 | GET/POST/PATCH/DELETE | `/routes` | — | — | full |
 | PUT | `/routes/:id/fare` | — | — | full |
-| GET/POST/PATCH/DELETE | `/trains` | — | read own | full |
+| GET/POST/PATCH/DELETE | `/trains` | — | create/read/edit/delete own created | full |
 | POST | `/trains/:id/operator` | — | — | assign |
 | GET/POST/PATCH/DELETE | `/departures` | read | own trains only | full |
 | POST | `/departures/:id/seats/:seatNumber/block` | — | own departures, unsold only | full |

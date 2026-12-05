@@ -23,7 +23,7 @@ Status: **API design document**. No application code exists yet; this document s
 ### Binding scope (restated, not extended)
 
 - **Stack:** Next.js + TS frontend; **Node.js + Express + TypeScript** API; **MongoDB Atlas + Mongoose**; **SSLCommerz** (sandbox first, **replaceable provider**, `requirements.md` #4, AD-7); **Resend**; Vercel. (`ARCHITECTURE.md` §0; `requirements.md` #4–7.)
-- **Roles:** exactly **`passenger`**, **`operator`**, **`admin`** (lowercase); one role per user; **enforced server-side on every request**; operator **scope** = only trains where `train.operatorId == caller`. (`requirements.md` §Roles; `ARCHITECTURE.md` §5/§6.) [Contradiction note: `USER-JOURNEY.md` uses `OPERATOR`/`ADMIN`; lowercase wins.]
+- **Roles:** exactly **`passenger`**, **`operator`**, **`admin`** (lowercase); one role per user; **enforced server-side on every request**; operator **train scope** = only trains where `train.createdBy == caller` (operator-created trains also set `operatorId = caller`); **departure scope** remains `train.operatorId == caller`. (`requirements.md` §Roles; `ARCHITECTURE.md` §5/§6.) [Contradiction note: `USER-JOURNEY.md` uses `OPERATOR`/`ADMIN`; lowercase wins.]
 - **Passenger** may act only on own bookings; out-of-scope/unknown → **404** (not 403) to avoid leaking existence. (`ARCHITECTURE.md` §5.)
 - **Operator** can't read/set fares, manage users, change capacity, or touch other operators' trains. (`requirements.md` §Roles; `USER-JOURNEY.md` 3.4.)
 - **Admin** full access (routes, trains, fares, departures, users/roles, operator assignments, booking/payment monitoring). (`requirements.md` §Roles; `USER-JOURNEY.md` §4.)
@@ -204,34 +204,34 @@ Roles: `passenger|operator|admin`. **Admin-only** for management. Authz server-s
 
 ## 4. Module 3 — Train Management
 
-`trains` collection; `code` unique; `name`; `operatorId` nullable (**A7 pending**); no capacity; no fare on train; no train status. (`DATABASE.md`.) 
+`trains` collection; `code` unique; `name`; `createdBy` (server-recorded creator); `operatorId` nullable (**A7 pending**); no capacity; no fare on train; no train status. (`DATABASE.md`.) 
 
 ### GET /api/trains
-- **Purpose:** list trains. **Auth:** baseline `design.md` `GET /trains` = **operator read own + admin full**; **passenger reads trains via `GET /departures`**; no public train-admin; **public bare listing not pinned.** Scope server-side.
-- **Role scoping (server-enforced):** **operator** → only own (`operatorId == caller`) (out-of-scope→404); **admin** → all; **passenger** → **no train-admin**; public train listing **not explicitly pinned** (trains shown via `GET /departures`); baseline `design.md` `GET /trains` operator read own + admin full. 
+- **Purpose:** list trains. **Auth:** **operator read own created + admin full**; **passenger reads trains via `GET /departures`**; no public train-admin; **public bare listing not pinned.** Scope server-side.
+- **Role scoping (server-enforced):** **operator** → only own created (`createdBy == caller`) (out-of-scope→404); **admin** → all; **passenger** → **no train-admin**; public train listing **not explicitly pinned** (trains shown via `GET /departures`). 
 - **Query:** `page`, `limit`. 
 - **Success:** `200 { data: [Train...], meta }`. 
 - **Errors:** `401`, `403`, `404`. 
 - **Validation:** scope. 
 
-### GET /api/trains/:id — **operator (own) / admin**
+### GET /api/trains/:id — **operator (own created) / admin**
 - **Success:** `200 { data: Train }`. **Errors:** `401`,`403`,`404`. 
 
-### POST /api/trains — **admin** (operator create **pending U3**; baseline operator read own only + admin full)
-- **Purpose:** create train. **Role:** **admin full**; operator create rights **PENDING U3**. 
-- **Body:** `{ code (required, unique, trim, non-empty), name (required, trim, non-empty), operatorId? (ObjectId|null; ref user role=operator; A7 pending) }`. 
+### POST /api/trains — **operator (creates own) / admin**
+- **Purpose:** create train. **Role:** **operator** creates a train owned by the caller; **admin** creates an unassigned train (`operatorId = null`). 
+- **Body:** `{ code (required, unique, trim, non-empty), name (required, trim, non-empty) }`. **`createdBy` and `operatorId` are server-owned** and must not be accepted from the client. 
 - **Success:** `201 { data: Train }`. 
-- **Errors:** `400`; `409 DUPLICATE_REQUEST` (duplicate `code`; unique→409; code name unresolved); `401`; `403`. 
-- **Validation:** `code` unique; `operatorId` valid ObjectId + references operator (if set). 
+- **Errors:** `400`; `409 DUPLICATE_REQUEST` (duplicate `code`; unique index→409); `401`; `403`. 
+- **Validation:** `code` unique; creator derived from the session (`createdBy`); operator-created trains set `operatorId = caller`; admin-created trains leave `operatorId = null`. 
 
-### PATCH /api/trains/:id — **admin** (operator edit own **pending U3**)
-- **Purpose:** edit `name`/`code`/`operatorId`. 
-- **Body:** subset; `operatorId` separate via `POST /trains/:id/operator`. 
+### PATCH /api/trains/:id — **operator (own created) / admin**
+- **Purpose:** edit `name`/`code`. 
+- **Body:** subset of `{ code, name }`; `operatorId`/`createdBy` are not client-editable; operator assignment stays admin-only via `POST /trains/:id/operator`. 
 - **Success:** `200`. **Errors:** `400`,`401`,`403`,`404`,`409`. 
-- **Validation:** no capacity field; no fare field; no status; unique `code`. 
+- **Validation:** operator may edit only a train where `createdBy == caller`; no capacity field; no fare field; no status; unique `code`. 
 
-### DELETE /api/trains/:id — **admin** (operator delete **pending U3**)
-- **Status:** baseline has DELETE; **no business rule for deleting a train with departures/bookings**; **not invented**; pending U3 + `DATABASE.md`. No cancellation implied. 
+### DELETE /api/trains/:id — **operator (own created) / admin**
+- **Status:** **no business rule for deleting a train with departures/bookings**; **not invented**; deletion with dependents remains pending `DATABASE.md`. No cancellation implied. Operator may delete only a train where `createdBy == caller`. 
 
 ### POST /api/trains/:id/operator — **admin**
 - **Purpose:** assign operator to train. **Auth:** admin. **Body:** `{ operatorId: ObjectId|null }`. 
@@ -470,10 +470,10 @@ Public read. `GET /departures` baseline. **Only future**; fare + free-seat count
 
 ## 12. Module 11 — Operator Dashboard
 
-**No dedicated `/dashboard` endpoint in approved contract.** Operator dashboard is **composed** of scoped endpoints; server-side scope `train.operatorId==caller`; **out-of-scope→404**; **no fares; no user mgmt; no capacity; no other operators; no cancellation.** (`USER-JOURNEY.md` §3; `ARCHITECTURE.md` §6.) 
+**No dedicated `/dashboard` endpoint in approved contract.** Operator dashboard is **composed** of scoped endpoints; server-side train scope `train.createdBy==caller`, departure scope `train.operatorId==caller`; **out-of-scope→404**; **no fares; no user mgmt; no capacity; no other operators; no cancellation.** (`USER-JOURNEY.md` §3; `ARCHITECTURE.md` §6.) 
 
 ### Composition (pinned endpoints; operator scope)
-- `GET /api/trains` (own; `GET /trains/:id` own) 
+- `GET /api/trains` (own created; `GET /trains/:id` own created); `POST /api/trains` (creates own) 
 - `GET /api/departures` (own trains; `GET /departures/:id`; seat map) 
 - create/edit departures own trains (**pending U3**; editing booked **pending U2/AR-8**) 
 - `POST /api/departures/:id/seats/:seatNumber/block` + `.../unblock` (own; unsold; **pending A8**) 
@@ -495,7 +495,7 @@ Public read. `GET /departures` baseline. **Only future**; fare + free-seat count
 
 **Routes + fares** (module 4): `GET/POST/PATCH/DELETE /api/routes`, `PUT /api/routes/:id/fare`. 
 
-**Trains** (module 3): `GET/POST/PATCH/DELETE /api/trains`, `POST /api/trains/:id/operator`. 
+**Trains** (module 3): `GET/POST/PATCH/DELETE /api/trains`, `POST /api/trains/:id/operator`. Operator train CRUD is limited to trains they created; admin is unrestricted. 
 
 **Departures** (module 5): `GET/POST/PATCH/DELETE /api/departures`, seat block/unblock, `GET /api/departures/:id/manifest`; editing/deletion **pending U2/AR-8**; capacity fixed. 
 

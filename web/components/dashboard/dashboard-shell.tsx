@@ -179,7 +179,7 @@ export function DashboardShell({
               {role === "admin"
                 ? "Full platform access. Every action is still checked by the API."
                 : role === "operator"
-                  ? "You only see trains assigned to you and their departures."
+                  ? "You only see trains you created and their departures."
                   : "Passenger accounts use the public site and their own bookings."}
             </p>
           </div>

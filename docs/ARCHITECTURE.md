@@ -150,7 +150,7 @@ Avoid relying on `*.vercel.app` for auth: each subdomain is treated as a separat
 `requireAuth` → `requireVerifiedEmail` (booking only) → `requireRole(...)` → resource scope check.
 
 - **Passenger:** may act only on their own bookings (`booking.userId === req.user.id`).
-- **Operator:** may act only where `departure.trainId` belongs to a train whose `operatorId` is the caller.
+- **Operator:** train CRUD only where `train.createdBy` is the caller; departures only where `departure.trainId` belongs to a train whose `operatorId` is the caller (operator-created trains set `operatorId = createdBy`).
 - **Admin:** unrestricted.
 
 Scope checks load the resource and compare ownership on the server. A hidden button is not a control. Out-of-scope resources return **404**, not **403**, to avoid leaking existence.
@@ -173,7 +173,7 @@ Scope checks load the resource and compare ownership on the server. A hidden but
 | Block/unblock unsold seats | no | own departures | all |
 | Create/edit departures | no | own trains — exact CRUD Pending U3 | all |
 | Set fares | no | no | yes |
-| Manage routes/trains | no | read own trains | yes |
+| Manage routes/trains | no | create/read/edit/delete own created trains | yes |
 | Manage users/roles | no | no | yes |
 | Monitor payments | own bookings | no | all |
 
@@ -200,7 +200,7 @@ Next.js route guards are UX only. Every API route repeats the check.
 | `sessions` | tokenHash, userId, expiresAt | unique `tokenHash`; TTL `expiresAt`; `userId` |
 | `email_verification_tokens` | tokenHash, userId, expiresAt, usedAt | unique `tokenHash`; TTL `expiresAt`; `userId` |
 | `routes` | origin, destination, active | unique `(origin, destination)` |
-| `trains` | code, name, operatorId | unique `code`; `operatorId` |
+| `trains` | code, name, createdBy, operatorId | unique `code`; `createdBy`; `operatorId` |
 | `departures` | trainId, routeId, departureAt, seats[100] | unique `(trainId, departureAt)`; `(routeId, departureAt)` |
 | `fares` | routeId, amountMinor, currency | unique `routeId` |
 | `bookings` | userId, departureId, status, fare snapshot, seats[], expiresAt | `(userId, createdAt)`; `(status, expiresAt)`; `(departureId, status)` |

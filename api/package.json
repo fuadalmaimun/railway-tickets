@@ -8,18 +8,23 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "db:indexes": "tsx scripts/ensure-indexes.ts",
+    "test": "node --import tsx --test src/modules/train/train.access.test.ts src/modules/train/train.validation.test.ts",
+    "test:integration": "node --import tsx --test --test-timeout=60000 --test-force-exit test/train.integration.test.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "express": "^5.3.0"
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "mongodb": "^7.10.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }
 }
