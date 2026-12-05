@@ -6,6 +6,14 @@ export type Train = {
   createdBy: string
   createdAt: string
   updatedAt: string
+  route?: {
+    source?: string
+    destination?: string
+    stops?: string[]
+  }
+  schedule?: {
+    runningDays?: string[]
+  }
 }
 
 type TrainsResponse = {

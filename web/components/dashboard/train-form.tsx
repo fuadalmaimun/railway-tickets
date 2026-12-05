@@ -102,7 +102,7 @@ export function TrainForm({ operatorName }: TrainFormProps) {
               required
               disabled={saving}
             />
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-white/60">
               Must be unique. It identifies the train across the platform.
             </p>
           </div>
@@ -132,16 +132,16 @@ export function TrainForm({ operatorName }: TrainFormProps) {
               id="train-operator"
               value={operatorName ?? "Unassigned"}
               readOnly
-              className="bg-muted/50"
+              className="bg-white/10 text-white/70"
             />
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-white/60">
               {operatorName
                 ? "This train will be linked to your operator account."
                 : "An admin assigns the operator after the train is created."}
             </p>
           </div>
 
-          <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+          <p className="rounded-lg bg-white/5 px-3 py-2 text-xs text-white/60">
             Every departure has 100 seats. Capacity and fares are not set on the
             train.
           </p>
@@ -149,7 +149,7 @@ export function TrainForm({ operatorName }: TrainFormProps) {
           {saved ? (
             <div
               role="status"
-              className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700"
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-emerald-400/10 px-3 py-2 text-xs font-medium text-white"
             >
               <span className="flex items-center gap-2">
                 <Check className="size-3.5" />
@@ -157,7 +157,7 @@ export function TrainForm({ operatorName }: TrainFormProps) {
               </span>
               <Link
                 href="/dashboard/trains"
-                className="font-semibold underline underline-offset-2 hover:text-emerald-900"
+                className="font-semibold underline underline-offset-2 hover:text-white/80"
               >
                 View trains
               </Link>
@@ -167,7 +167,7 @@ export function TrainForm({ operatorName }: TrainFormProps) {
           {error ? (
             <p
               role="alert"
-              className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+              className="rounded-lg bg-red-500/10 px-3 py-2 text-xs font-medium text-white"
             >
               {error}
             </p>
