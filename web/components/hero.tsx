@@ -16,6 +16,7 @@ import {
 } from "lucide-react"
 
 import { BookingSearch } from "@/components/booking-search"
+import heroTrainImage from "@/public/images/hero-train.jpg"
 
 const trustIndicators = [
   { label: "Secure booking", icon: ShieldCheck },
@@ -65,12 +66,12 @@ export function Hero() {
         className="absolute inset-0"
       >
         <Image
-          src="/images/hero-train.jpg"
+          src={heroTrainImage}
           alt=""
           fill
           priority
           sizes="100vw"
-          className="object-cover object-[50%_64%]"
+          className="object-cover object-[50%_58%]"
         />
       </motion.div>
 
