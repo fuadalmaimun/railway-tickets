@@ -25,8 +25,20 @@ const inputClassName =
 
 const iconClassName = "size-4 shrink-0 text-rail-400"
 
-export function BookingSearch() {
-  const [passengers, setPassengers] = useState(1)
+type BookingSearchProps = {
+  defaultFrom?: string
+  defaultTo?: string
+  defaultDate?: string
+  defaultPassengers?: number
+}
+
+export function BookingSearch({
+  defaultFrom = "",
+  defaultTo = "",
+  defaultDate = "",
+  defaultPassengers = 1,
+}: BookingSearchProps) {
+  const [passengers, setPassengers] = useState(defaultPassengers)
 
   return (
     <form
@@ -44,6 +56,7 @@ export function BookingSearch() {
               id="from-station"
               name="from"
               type="text"
+              defaultValue={defaultFrom}
               placeholder="Dhaka"
               autoComplete="off"
               className={inputClassName}
@@ -59,6 +72,7 @@ export function BookingSearch() {
               id="to-station"
               name="to"
               type="text"
+              defaultValue={defaultTo}
               placeholder="Chattogram"
               autoComplete="off"
               className={inputClassName}
@@ -74,6 +88,7 @@ export function BookingSearch() {
               id="journey-date"
               name="date"
               type="date"
+              defaultValue={defaultDate}
               className={cn(
                 inputClassName,
                 "relative [color-scheme:light] [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
