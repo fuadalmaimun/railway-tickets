@@ -1,6 +1,12 @@
 "use client"
 
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import {
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react"
 import Link from "next/link"
 import {
   AlertTriangle,
@@ -114,7 +120,10 @@ function parseUtcDate(value: string) {
   }
 
   const date = new Date(`${value}T00:00:00.000Z`)
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== value
+  ) {
     return null
   }
 
@@ -158,8 +167,7 @@ function resolveInitialStops(
 
   const boardingIndex =
     fromIndex >= 0 && fromIndex < stops.length - 1 ? fromIndex : 0
-  const destinationIndex =
-    toIndex > boardingIndex ? toIndex : stops.length - 1
+  const destinationIndex = toIndex > boardingIndex ? toIndex : stops.length - 1
 
   return {
     boarding: stops[boardingIndex],
@@ -459,7 +467,11 @@ export function BookingForm({
     if (stops.length > 1) {
       const boardingIndex = stops.indexOf(boardingStation)
       const destIndex = stops.indexOf(destinationStation)
-      if (boardingIndex === -1 || destIndex === -1 || boardingIndex >= destIndex) {
+      if (
+        boardingIndex === -1 ||
+        destIndex === -1 ||
+        boardingIndex >= destIndex
+      ) {
         nextErrors.route =
           "Destination station must come after the boarding station."
       }
@@ -473,7 +485,8 @@ export function BookingForm({
     sortedSeats.forEach((seatNumber, index) => {
       const name = getPassengerInputValue(seatNumber, index).trim()
       if (!name) {
-        passengerErrors[seatNumber] = `Enter a full name for seat ${seatNumber}.`
+        passengerErrors[seatNumber] =
+          `Enter a full name for seat ${seatNumber}.`
       } else if (name.length > 80) {
         passengerErrors[seatNumber] = "Name must be 80 characters or fewer."
       }
@@ -658,9 +671,7 @@ export function BookingForm({
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-rail-100 pt-3 text-[11.5px] text-slate-500">
               <span>
                 Departs {boardingStation || train.route.source} · Arrives{" "}
-                {destinationStation ||
-                  train.route.destination ||
-                  "destination"}
+                {destinationStation || train.route.destination || "destination"}
               </span>
               {offDaySummary ? <span>{offDaySummary}</span> : null}
             </div>
@@ -772,114 +783,120 @@ export function BookingForm({
                             key={column.columnNumber}
                             className="flex flex-col items-center gap-1.5"
                           >
-                            {column.slots.slice(0, 2).map((seatNumber, slotOffset) => {
-                              if (seatNumber === null) {
-                                return (
-                                  <span
-                                    key={`empty-${column.columnNumber}-${slotOffset}`}
-                                    aria-hidden="true"
-                                    className="size-9 rounded-lg border border-dashed border-slate-200 bg-slate-100/60"
-                                  />
-                                )
-                              }
-
-                              const isSelected =
-                                selectedSeats.includes(seatNumber)
-                              const posLabel = seatPositionText(slotOffset)
-
-                              return (
-                                <button
-                                  key={seatNumber}
-                                  ref={(element) => {
-                                    seatButtonRefs.current[seatNumber] = element
-                                  }}
-                                  type="button"
-                                  aria-pressed={isSelected}
-                                  aria-label={`Seat ${seatNumber}, ${posLabel}, ${isSelected ? "selected" : "available"}`}
-                                  onClick={() => toggleSeat(seatNumber)}
-                                  onKeyDown={(event) =>
-                                    handleSeatKeyDown(
-                                      event,
-                                      colIndex,
-                                      slotOffset
-                                    )
-                                  }
-                                  className={cn(
-                                    "flex size-9 flex-col items-center justify-center rounded-lg font-mono text-[11px] font-semibold tabular-nums transition-all focus-visible:ring-2 focus-visible:ring-rail-500/60 focus-visible:outline-none",
-                                    isSelected
-                                      ? "bg-rail-950 text-white shadow-xs ring-2 ring-signal-400"
-                                      : "border border-rail-200 bg-white text-rail-900 hover:border-rail-400 hover:bg-rail-50"
-                                  )}
-                                >
-                                  {isSelected ? (
-                                    <Check
-                                      className="size-2.5 text-signal-300"
-                                      strokeWidth={2.75}
+                            {column.slots
+                              .slice(0, 2)
+                              .map((seatNumber, slotOffset) => {
+                                if (seatNumber === null) {
+                                  return (
+                                    <span
+                                      key={`empty-${column.columnNumber}-${slotOffset}`}
+                                      aria-hidden="true"
+                                      className="size-9 rounded-lg border border-dashed border-slate-200 bg-slate-100/60"
                                     />
-                                  ) : null}
-                                  <span className="leading-none">
-                                    {seatNumber}
-                                  </span>
-                                </button>
-                              )
-                            })}
+                                  )
+                                }
+
+                                const isSelected =
+                                  selectedSeats.includes(seatNumber)
+                                const posLabel = seatPositionText(slotOffset)
+
+                                return (
+                                  <button
+                                    key={seatNumber}
+                                    ref={(element) => {
+                                      seatButtonRefs.current[seatNumber] =
+                                        element
+                                    }}
+                                    type="button"
+                                    aria-pressed={isSelected}
+                                    aria-label={`Seat ${seatNumber}, ${posLabel}, ${isSelected ? "selected" : "available"}`}
+                                    onClick={() => toggleSeat(seatNumber)}
+                                    onKeyDown={(event) =>
+                                      handleSeatKeyDown(
+                                        event,
+                                        colIndex,
+                                        slotOffset
+                                      )
+                                    }
+                                    className={cn(
+                                      "flex size-9 flex-col items-center justify-center rounded-lg font-mono text-[11px] font-semibold tabular-nums transition-all focus-visible:ring-2 focus-visible:ring-rail-500/60 focus-visible:outline-none",
+                                      isSelected
+                                        ? "bg-rail-950 text-white shadow-xs ring-2 ring-signal-400"
+                                        : "border border-rail-200 bg-white text-rail-900 hover:border-rail-400 hover:bg-rail-50"
+                                    )}
+                                  >
+                                    {isSelected ? (
+                                      <Check
+                                        className="size-2.5 text-signal-300"
+                                        strokeWidth={2.75}
+                                      />
+                                    ) : null}
+                                    <span className="leading-none">
+                                      {seatNumber}
+                                    </span>
+                                  </button>
+                                )
+                              })}
 
                             <span className="py-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
                               {column.columnNumber}
                             </span>
 
-                            {column.slots.slice(2, 4).map((seatNumber, slotOffset) => {
-                              const slotIndex = slotOffset + 2
-                              if (seatNumber === null) {
-                                return (
-                                  <span
-                                    key={`empty-${column.columnNumber}-${slotIndex}`}
-                                    aria-hidden="true"
-                                    className="size-9 rounded-lg border border-dashed border-slate-200 bg-slate-100/60"
-                                  />
-                                )
-                              }
-
-                              const isSelected =
-                                selectedSeats.includes(seatNumber)
-                              const posLabel = seatPositionText(slotIndex)
-
-                              return (
-                                <button
-                                  key={seatNumber}
-                                  ref={(element) => {
-                                    seatButtonRefs.current[seatNumber] = element
-                                  }}
-                                  type="button"
-                                  aria-pressed={isSelected}
-                                  aria-label={`Seat ${seatNumber}, ${posLabel}, ${isSelected ? "selected" : "available"}`}
-                                  onClick={() => toggleSeat(seatNumber)}
-                                  onKeyDown={(event) =>
-                                    handleSeatKeyDown(
-                                      event,
-                                      colIndex,
-                                      slotIndex
-                                    )
-                                  }
-                                  className={cn(
-                                    "flex size-9 flex-col items-center justify-center rounded-lg font-mono text-[11px] font-semibold tabular-nums transition-all focus-visible:ring-2 focus-visible:ring-rail-500/60 focus-visible:outline-none",
-                                    isSelected
-                                      ? "bg-rail-950 text-white shadow-xs ring-2 ring-signal-400"
-                                      : "border border-rail-200 bg-white text-rail-900 hover:border-rail-400 hover:bg-rail-50"
-                                  )}
-                                >
-                                  {isSelected ? (
-                                    <Check
-                                      className="size-2.5 text-signal-300"
-                                      strokeWidth={2.75}
+                            {column.slots
+                              .slice(2, 4)
+                              .map((seatNumber, slotOffset) => {
+                                const slotIndex = slotOffset + 2
+                                if (seatNumber === null) {
+                                  return (
+                                    <span
+                                      key={`empty-${column.columnNumber}-${slotIndex}`}
+                                      aria-hidden="true"
+                                      className="size-9 rounded-lg border border-dashed border-slate-200 bg-slate-100/60"
                                     />
-                                  ) : null}
-                                  <span className="leading-none">
-                                    {seatNumber}
-                                  </span>
-                                </button>
-                              )
-                            })}
+                                  )
+                                }
+
+                                const isSelected =
+                                  selectedSeats.includes(seatNumber)
+                                const posLabel = seatPositionText(slotIndex)
+
+                                return (
+                                  <button
+                                    key={seatNumber}
+                                    ref={(element) => {
+                                      seatButtonRefs.current[seatNumber] =
+                                        element
+                                    }}
+                                    type="button"
+                                    aria-pressed={isSelected}
+                                    aria-label={`Seat ${seatNumber}, ${posLabel}, ${isSelected ? "selected" : "available"}`}
+                                    onClick={() => toggleSeat(seatNumber)}
+                                    onKeyDown={(event) =>
+                                      handleSeatKeyDown(
+                                        event,
+                                        colIndex,
+                                        slotIndex
+                                      )
+                                    }
+                                    className={cn(
+                                      "flex size-9 flex-col items-center justify-center rounded-lg font-mono text-[11px] font-semibold tabular-nums transition-all focus-visible:ring-2 focus-visible:ring-rail-500/60 focus-visible:outline-none",
+                                      isSelected
+                                        ? "bg-rail-950 text-white shadow-xs ring-2 ring-signal-400"
+                                        : "border border-rail-200 bg-white text-rail-900 hover:border-rail-400 hover:bg-rail-50"
+                                    )}
+                                  >
+                                    {isSelected ? (
+                                      <Check
+                                        className="size-2.5 text-signal-300"
+                                        strokeWidth={2.75}
+                                      />
+                                    ) : null}
+                                    <span className="leading-none">
+                                      {seatNumber}
+                                    </span>
+                                  </button>
+                                )
+                              })}
                           </div>
                         ))}
                       </div>
@@ -1007,7 +1024,7 @@ export function BookingForm({
                             handleBoardingChange(event.target.value)
                           }
                           aria-invalid={Boolean(errors.route)}
-                          className="h-11 w-full rounded-xl border border-slate-200 bg-white pr-3.5 pl-10 text-[14px] text-rail-950 shadow-[0_1px_2px_rgba(7,27,47,0.03)] outline-none transition focus:border-rail-500 focus:ring-4 focus:ring-rail-500/10 aria-invalid:border-red-400"
+                          className="h-11 w-full rounded-xl border border-slate-200 bg-white pr-3.5 pl-10 text-[14px] text-rail-950 shadow-[0_1px_2px_rgba(7,27,47,0.03)] transition outline-none focus:border-rail-500 focus:ring-4 focus:ring-rail-500/10 aria-invalid:border-red-400"
                         >
                           {stops.slice(0, -1).map((stop) => (
                             <option key={stop} value={stop}>
@@ -1020,7 +1037,10 @@ export function BookingForm({
                           id={`${formId}-boarding`}
                           value={boardingStation || train.route.source}
                           readOnly
-                          className={cn(lightInputClassName, "bg-slate-50 pl-10")}
+                          className={cn(
+                            lightInputClassName,
+                            "bg-slate-50 pl-10"
+                          )}
                         />
                       )}
                     </div>
@@ -1047,7 +1067,7 @@ export function BookingForm({
                             handleDestinationChange(event.target.value)
                           }
                           aria-invalid={Boolean(errors.route)}
-                          className="h-11 w-full rounded-xl border border-slate-200 bg-white pr-3.5 pl-10 text-[14px] text-rail-950 shadow-[0_1px_2px_rgba(7,27,47,0.03)] outline-none transition focus:border-rail-500 focus:ring-4 focus:ring-rail-500/10 aria-invalid:border-red-400"
+                          className="h-11 w-full rounded-xl border border-slate-200 bg-white pr-3.5 pl-10 text-[14px] text-rail-950 shadow-[0_1px_2px_rgba(7,27,47,0.03)] transition outline-none focus:border-rail-500 focus:ring-4 focus:ring-rail-500/10 aria-invalid:border-red-400"
                         >
                           {stops.slice(1).map((stop) => (
                             <option key={stop} value={stop}>
@@ -1064,7 +1084,10 @@ export function BookingForm({
                             train.route.source
                           }
                           readOnly
-                          className={cn(lightInputClassName, "bg-slate-50 pl-10")}
+                          className={cn(
+                            lightInputClassName,
+                            "bg-slate-50 pl-10"
+                          )}
                         />
                       )}
                     </div>
@@ -1147,7 +1170,10 @@ export function BookingForm({
                                 aria-label={`Remove seat ${seatNumber}`}
                                 className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11.5px] font-medium text-slate-500 transition-colors hover:bg-red-50 hover:text-red-700"
                               >
-                                <Trash2 className="size-3.5" strokeWidth={1.9} />
+                                <Trash2
+                                  className="size-3.5"
+                                  strokeWidth={1.9}
+                                />
                                 Remove
                               </button>
                             ) : null}

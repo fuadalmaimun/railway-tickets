@@ -9,7 +9,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "db:indexes": "tsx scripts/ensure-indexes.ts",
-    "test": "node --import tsx --test src/modules/train/train.access.test.ts src/modules/train/train.validation.test.ts",
+    "test": "node --import tsx --test src/modules/train/train.access.test.ts src/modules/train/train.validation.test.ts src/modules/booking/booking.validation.test.ts",
     "test:integration": "node --import tsx --test --test-timeout=60000 --test-force-exit test/train.integration.test.ts"
   },
   "keywords": [],
