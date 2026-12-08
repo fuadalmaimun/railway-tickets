@@ -11,16 +11,15 @@ export async function loadAllPayments(): Promise<Payment[]> {
   return paymentCollection.find().toArray();
 }
 
-function callbackUrls(bookingId: string) {
-  const web = (process.env.WEB_ORIGIN ?? "http://localhost:3000").replace(/\/$/, "");
+export function callbackUrls() {
   const api = (
     process.env.API_PUBLIC_URL ?? "http://localhost:5000/api/v1"
   ).replace(/\/$/, "");
 
   return {
-    success_url: `${web}/payments/${bookingId}?payment=success`,
-    fail_url: `${web}/payments/${bookingId}?payment=failed`,
-    cancel_url: `${web}/payments/${bookingId}?payment=cancelled`,
+    success_url: `${api}/payments/sslcommerz/success`,
+    fail_url: `${api}/payments/sslcommerz/fail`,
+    cancel_url: `${api}/payments/sslcommerz/cancel`,
     ipn_url: `${api}/payments/sslcommerz/ipn`,
   };
 }
@@ -58,7 +57,7 @@ export async function initiatePayment(
     total_amount: (booking.totalMinor / 100).toFixed(2),
     currency: booking.currency,
     tran_id: payment.providerTxnId,
-    ...callbackUrls(booking._id.toHexString()),
+    ...callbackUrls(),
     product_name: "Railway ticket",
     product_category: "Ticketing",
     product_profile: "general",

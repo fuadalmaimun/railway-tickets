@@ -1,0 +1,80 @@
+import { loadOwnBooking } from "../booking/booking.service.js";
+import { initiatePayment, loadAllPayments, PaymentNotAvailableError, PaymentVerificationError, verifyAndProcess, } from "./payment.service.js";
+function sendError(res, status, code, message) {
+    return res.status(status).json({ error: { code, message } });
+}
+function first(value) {
+    if (typeof value === "string")
+        return value;
+    if (Array.isArray(value) && typeof value[0] === "string")
+        return value[0];
+    return "";
+}
+function webOrigin() {
+    return (process.env.WEB_ORIGIN ?? "http://localhost:3000").replace(/\/$/, "");
+}
+const getAllPayments = async (_req, res) => {
+    const payments = await loadAllPayments();
+    res.send({ data: payments });
+};
+export async function initiatePaymentHandler(req, res, next) {
+    const user = req.user;
+    if (!user) {
+        return sendError(res, 401, "UNAUTHENTICATED", "Sign in to continue.");
+    }
+    try {
+        const booking = await loadOwnBooking(first(req.params.id), user);
+        if (!booking) {
+            return sendError(res, 404, "NOT_FOUND", "Booking not found.");
+        }
+        const { payment, redirectUrl } = await initiatePayment(booking, user);
+        return res.json({
+            data: { paymentId: payment._id?.toHexString() ?? null, redirectUrl },
+        });
+    }
+    catch (error) {
+        if (error instanceof PaymentNotAvailableError) {
+            return sendError(res, 409, "PAYMENT_NOT_AVAILABLE", error.message);
+        }
+        if (error instanceof PaymentVerificationError) {
+            return sendError(res, 502, "PAYMENT_PROVIDER_ERROR", error.message);
+        }
+        return next(error);
+    }
+}
+export async function ipnHandler(req, res) {
+    const body = req.body;
+    try {
+        await verifyAndProcess({
+            tranId: first(body.tran_id),
+            valId: first(body.val_id),
+            amount: body.amount,
+            currency: body.currency,
+        });
+        return res.status(200).json({ received: true });
+    }
+    catch {
+        return sendError(res, 400, "PAYMENT_VERIFICATION_FAILED", "Payment could not be verified.");
+    }
+}
+export function extractCallbackParams(req) {
+    const query = (req.query ?? {});
+    const body = (req.body && typeof req.body === "object" ? req.body : {});
+    return {
+        tranId: first(body.tran_id) || first(query.tran_id),
+        valId: first(body.val_id) || first(query.val_id),
+        amount: first(body.amount) || query.amount,
+        currency: first(body.currency) || query.currency,
+    };
+}
+export async function browserCallbackHandler(req, res) {
+    try {
+        const result = await verifyAndProcess(extractCallbackParams(req));
+        return res.redirect(303, `${webOrigin()}/payment/success?booking=${result.bookingId}&outcome=${encodeURIComponent(result.outcome)}`);
+    }
+    catch {
+        const reason = req.path.endsWith("/cancel") ? "cancelled" : "unverified";
+        return res.redirect(303, `${webOrigin()}/payment/failure?reason=${reason}`);
+    }
+}
+export default { getAllPayments };

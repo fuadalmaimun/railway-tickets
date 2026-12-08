@@ -1,0 +1,13 @@
+import { Router } from "express";
+import { trainRouter } from "../modules/train/train.route.js";
+import { availabilityRouter } from "../modules/availability/availability.route.js";
+import { paymentRouter } from "../modules/payment/payment.router.js";
+import { bookingRouter } from "../modules/booking/booking.route.js";
+import { routeAdminRouter } from "../modules/fare/fare.route.js";
+const router = Router();
+router.use("/trains", trainRouter);
+router.use("/availability", availabilityRouter);
+router.use("/payments", paymentRouter);
+router.use("/bookings", bookingRouter);
+router.use("/routes", routeAdminRouter);
+export default router;

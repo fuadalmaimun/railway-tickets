@@ -9,7 +9,12 @@ import {
   verifyAndProcess,
 } from "./payment.service.ts";
 
-function sendError(res: Response, status: number, code: string, message: string) {
+function sendError(
+  res: Response,
+  status: number,
+  code: string,
+  message: string,
+) {
   return res.status(status).json({ error: { code, message } });
 }
 
@@ -31,7 +36,7 @@ const getAllPayments = async (_req: Request, res: Response) => {
 export async function initiatePaymentHandler(
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ) {
   const user = req.user;
   if (!user) {
@@ -75,27 +80,35 @@ export async function ipnHandler(req: Request, res: Response) {
       res,
       400,
       "PAYMENT_VERIFICATION_FAILED",
-      "Payment could not be verified."
+      "Payment could not be verified.",
     );
   }
 }
 
-export async function browserCallbackHandler(req: Request, res: Response) {
-  const query = req.query as Record<string, unknown>;
+export function extractCallbackParams(req: Pick<Request, "body" | "query">) {
+  const query = (req.query ?? {}) as Record<string, unknown>;
+  const body = (
+    req.body && typeof req.body === "object" ? req.body : {}
+  ) as Record<string, unknown>;
 
+  return {
+    tranId: first(body.tran_id) || first(query.tran_id),
+    valId: first(body.val_id) || first(query.val_id),
+    amount: first(body.amount) || query.amount,
+    currency: first(body.currency) || query.currency,
+  };
+}
+
+export async function browserCallbackHandler(req: Request, res: Response) {
   try {
-    const result = await verifyAndProcess({
-      tranId: first(query.tran_id),
-      valId: first(query.val_id),
-      amount: query.amount,
-      currency: query.currency,
-    });
+    const result = await verifyAndProcess(extractCallbackParams(req));
     return res.redirect(
-      302,
-      `${webOrigin()}/payments/${result.bookingId}?payment=${result.outcome}`
+      303,
+      `${webOrigin()}/payment/success?booking=${result.bookingId}&outcome=${encodeURIComponent(result.outcome)}`,
     );
   } catch {
-    return res.redirect(302, `${webOrigin()}/trains?payment=unverified`);
+    const reason = req.path.endsWith("/cancel") ? "cancelled" : "unverified";
+    return res.redirect(303, `${webOrigin()}/payment/failure?reason=${reason}`);
   }
 }
 

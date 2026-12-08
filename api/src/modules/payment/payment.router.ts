@@ -9,6 +9,15 @@ export const paymentRouter = Router();
 paymentRouter.get("/", paymentController.getAllPayments);
 
 paymentRouter.post("/sslcommerz/ipn", ipnHandler);
-paymentRouter.get("/sslcommerz/success", browserCallbackHandler);
-paymentRouter.get("/sslcommerz/fail", browserCallbackHandler);
-paymentRouter.get("/sslcommerz/cancel", browserCallbackHandler);
+paymentRouter
+  .route("/sslcommerz/success")
+  .get(browserCallbackHandler)
+  .post(browserCallbackHandler);
+paymentRouter
+  .route("/sslcommerz/fail")
+  .get(browserCallbackHandler)
+  .post(browserCallbackHandler);
+paymentRouter
+  .route("/sslcommerz/cancel")
+  .get(browserCallbackHandler)
+  .post(browserCallbackHandler);
