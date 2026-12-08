@@ -63,6 +63,14 @@ type PaymentInitResult =
   | { ok: true; redirectUrl: string }
   | { ok: false; message: string }
 
+export type InitiatePaymentPayload = {
+  trainId: string
+  origin: string
+  destination: string
+  seatIds: number[]
+  selectedClass: string
+}
+
 /**
  * The dashboard reads through the Express API so the server-side ownership
  * checks are the same ones the browser form hits.
@@ -215,7 +223,10 @@ export async function getBookingById(id: string): Promise<BookingResult> {
 }
 
 /** Starts a sandbox payment session and returns the gateway redirect URL. */
-export async function initiatePayment(id: string): Promise<PaymentInitResult> {
+export async function initiatePayment(
+  id: string,
+  payload?: InitiatePaymentPayload
+): Promise<PaymentInitResult> {
   const baseUrl = getApiBaseUrl()
 
   if (!baseUrl) {
@@ -229,6 +240,7 @@ export async function initiatePayment(id: string): Promise<PaymentInitResult> {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
+        body: JSON.stringify(payload ?? {}),
       }
     )
 

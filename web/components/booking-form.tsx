@@ -519,14 +519,23 @@ export function BookingForm({
       return
     }
 
+    const selectedOrigin = boardingStation || train.route.source
+    const selectedDestination =
+      destinationStation || train.route.destination || train.route.source
+
     setDraft({
       travelDate,
-      boardingStation: boardingStation || train.route.source,
-      destinationStation:
-        destinationStation || train.route.destination || train.route.source,
+      boardingStation: selectedOrigin,
+      destinationStation: selectedDestination,
       passengers,
     })
-    router.push(`/payments/${result.booking.id}`)
+
+    const paymentQuery = new URLSearchParams({
+      origin: selectedOrigin,
+      destination: selectedDestination,
+      seatClass: "Single class",
+    })
+    router.push(`/payments/${result.booking.id}?${paymentQuery.toString()}`)
   }
 
   const selectedCoaches = COACHES.filter((coach) =>

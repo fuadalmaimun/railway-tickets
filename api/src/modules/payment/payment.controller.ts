@@ -33,6 +33,21 @@ const getAllPayments = async (_req: Request, res: Response) => {
   res.send({ data: payments });
 };
 
+export function extractPaymentInitPayload(req: Pick<Request, "body">) {
+  const body = (
+    req.body && typeof req.body === "object" ? req.body : {}
+  ) as Record<string, unknown>;
+
+  return {
+    trainId: typeof body.trainId === "string" ? body.trainId : null,
+    origin: typeof body.origin === "string" ? body.origin : null,
+    destination: typeof body.destination === "string" ? body.destination : null,
+    seatIds: Array.isArray(body.seatIds) ? body.seatIds : [],
+    selectedClass:
+      typeof body.selectedClass === "string" ? body.selectedClass : null,
+  };
+}
+
 export async function initiatePaymentHandler(
   req: Request,
   res: Response,
@@ -42,6 +57,8 @@ export async function initiatePaymentHandler(
   if (!user) {
     return sendError(res, 401, "UNAUTHENTICATED", "Sign in to continue.");
   }
+
+  console.log("[payment:init] client payload:", extractPaymentInitPayload(req));
 
   try {
     const booking = await loadOwnBooking(first(req.params.id), user);

@@ -47,9 +47,15 @@ function statusMessage(status: string | null) {
 export function PaymentReview({
   id,
   paymentStatus,
+  origin,
+  destination,
+  seatClass,
 }: {
   id: string
   paymentStatus: string | null
+  origin: string | null
+  destination: string | null
+  seatClass: string | null
 }) {
   const [state, setState] = useState<LoadState>({ status: "loading" })
   const [paying, setPaying] = useState(false)
@@ -75,10 +81,20 @@ export function PaymentReview({
   }, [id])
 
   async function handlePay() {
+    if (state.status !== "ready") {
+      return
+    }
+
     setPaying(true)
     setPayError(null)
 
-    const result = await initiatePayment(id)
+    const result = await initiatePayment(id, {
+      trainId: state.booking.departureId,
+      origin: origin ?? "",
+      destination: destination ?? "",
+      seatIds: state.booking.seats.map((seat) => seat.seatNumber),
+      selectedClass: seatClass ?? "Single class",
+    })
     setPaying(false)
 
     if (!result.ok) {

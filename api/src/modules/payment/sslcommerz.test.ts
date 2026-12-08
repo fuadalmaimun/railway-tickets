@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { extractCallbackParams } from "./payment.controller.ts";
+import {
+  extractCallbackParams,
+  extractPaymentInitPayload,
+} from "./payment.controller.ts";
 import { callbackUrls } from "./payment.service.ts";
 import { isVerifiedSuccess, matchesMinorUnits } from "./sslcommerz.ts";
 
@@ -64,4 +67,33 @@ test("extracts callback parameters from POST form body and GET query", () => {
       currency: "BDT",
     }
   );
+});
+
+test("extracts payment init client payload safely", () => {
+  assert.deepEqual(
+    extractPaymentInitPayload({
+      body: {
+        trainId: "6b13991361436cbae0797fd1",
+        origin: "Dhaka",
+        destination: "Chattogram",
+        seatIds: [1, 2],
+        selectedClass: "Single class",
+      },
+    }),
+    {
+      trainId: "6b13991361436cbae0797fd1",
+      origin: "Dhaka",
+      destination: "Chattogram",
+      seatIds: [1, 2],
+      selectedClass: "Single class",
+    }
+  );
+
+  assert.deepEqual(extractPaymentInitPayload({ body: undefined }), {
+    trainId: null,
+    origin: null,
+    destination: null,
+    seatIds: [],
+    selectedClass: null,
+  });
 });
