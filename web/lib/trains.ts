@@ -9,6 +9,11 @@ export type TrainSearchFilters = {
   date?: string
 }
 
+export type TrainFare = {
+  amountMinor: number
+  currency: string
+}
+
 export type TrainSearchResult = {
   id: string
   code: string
@@ -17,12 +22,25 @@ export type TrainSearchResult = {
   sourceCode: string | null
   destinationCode: string | null
   route: TrainRouteInfo
+  fare: TrainFare | null
   distance: number | null
   departureTime: string | null
   arrivalTime: string | null
   duration: string | null
   runningDays: string[]
   facilities: string[]
+}
+
+type RouteDocument = {
+  _id: ObjectId
+  origin: string
+  destination: string
+}
+
+type FareDocument = {
+  routeId: ObjectId
+  amountMinor: number
+  currency: string
 }
 
 type SearchableTrain = {
@@ -99,7 +117,40 @@ function parseTravelDate(value: string | undefined) {
   return date.toISOString().slice(0, 10) === value ? date : null
 }
 
-function toSearchResult(train: SearchableTrain): TrainSearchResult | null {
+async function loadFareMap() {
+  const [routes, fares] = await Promise.all([
+    mongoDb
+      .collection<RouteDocument>("routes")
+      .find({ active: true }, { projection: { origin: 1, destination: 1 } })
+      .toArray(),
+    mongoDb
+      .collection<FareDocument>("fares")
+      .find({}, { projection: { routeId: 1, amountMinor: 1, currency: 1 } })
+      .toArray(),
+  ])
+
+  const faresByRouteId = new Map(
+    fares.map((fare) => [fare.routeId.toString(), fare])
+  )
+  const fareMap = new Map<string, TrainFare>()
+
+  for (const route of routes) {
+    const fare = faresByRouteId.get(route._id.toString())
+    if (fare) {
+      fareMap.set(`${route.origin}\u0000${route.destination}`, {
+        amountMinor: fare.amountMinor,
+        currency: fare.currency,
+      })
+    }
+  }
+
+  return fareMap
+}
+
+function toSearchResult(
+  train: SearchableTrain,
+  fareMap: Map<string, TrainFare>
+): TrainSearchResult | null {
   const route = resolveTrainRoute(train)
 
   if (!route) {
@@ -107,6 +158,9 @@ function toSearchResult(train: SearchableTrain): TrainSearchResult | null {
   }
 
   const codeParts = train.code.trim().toUpperCase().split("-")
+  const fare = route.destination
+    ? fareMap.get(`${route.source}\u0000${route.destination}`) ?? null
+    : null
 
   return {
     id: String(train._id ?? train.code),
@@ -118,6 +172,7 @@ function toSearchResult(train: SearchableTrain): TrainSearchResult | null {
       ? codeParts[1]
       : null,
     route,
+    fare,
     distance:
       typeof train.route?.distance === "number" ? train.route.distance : null,
     departureTime: train.schedule?.departureTime ?? null,
@@ -158,9 +213,10 @@ export async function searchTrains(
   const travelDate = parseTravelDate(filters.date)
   const weekday = travelDate ? WEEKDAYS[travelDate.getUTCDay()] : null
 
-  const candidates = await trains
-    .find({}, { projection: TRAIN_PROJECTION })
-    .toArray()
+  const [candidates, fareMap] = await Promise.all([
+    trains.find({}, { projection: TRAIN_PROJECTION }).toArray(),
+    loadFareMap(),
+  ])
 
   return candidates
     .filter((train) => {
@@ -183,7 +239,7 @@ export async function searchTrains(
 
       return fromOk && toOk
     })
-    .map(toSearchResult)
+    .map((train) => toSearchResult(train, fareMap))
     .filter((train): train is TrainSearchResult => train !== null)
     .sort(compareResults)
 }
@@ -203,9 +259,10 @@ export async function getTrainById(
       : { _id: trimmed }
   ) as Filter<SearchableTrain>
 
-  const train = await trains.findOne(filter, {
-    projection: TRAIN_PROJECTION,
-  })
+  const [train, fareMap] = await Promise.all([
+    trains.findOne(filter, { projection: TRAIN_PROJECTION }),
+    loadFareMap(),
+  ])
 
-  return train ? toSearchResult(train) : null
+  return train ? toSearchResult(train, fareMap) : null
 }

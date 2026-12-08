@@ -24,6 +24,7 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
 app.use("/api/v1", router);
 
 app.get("/", (_req: Request, res: Response) => {

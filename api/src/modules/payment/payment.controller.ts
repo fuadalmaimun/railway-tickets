@@ -1,14 +1,102 @@
-import type { Request, Response } from "express";
-import paymentService from "./payment.service.ts";
+import type { NextFunction, Request, Response } from "express";
 
+import { loadOwnBooking } from "../booking/booking.service.ts";
+import {
+  initiatePayment,
+  loadAllPayments,
+  PaymentNotAvailableError,
+  PaymentVerificationError,
+  verifyAndProcess,
+} from "./payment.service.ts";
 
-const getAllPayments = async (req: Request, res: Response) => {
-    const payments = await paymentService.loadAllPayments()
-    res.send({
-        data: payments
-    })
+function sendError(res: Response, status: number, code: string, message: string) {
+  return res.status(status).json({ error: { code, message } });
 }
 
-export default {
-    getAllPayments
+function first(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) && typeof value[0] === "string") return value[0];
+  return "";
 }
+
+function webOrigin(): string {
+  return (process.env.WEB_ORIGIN ?? "http://localhost:3000").replace(/\/$/, "");
+}
+
+const getAllPayments = async (_req: Request, res: Response) => {
+  const payments = await loadAllPayments();
+  res.send({ data: payments });
+};
+
+export async function initiatePaymentHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  const user = req.user;
+  if (!user) {
+    return sendError(res, 401, "UNAUTHENTICATED", "Sign in to continue.");
+  }
+
+  try {
+    const booking = await loadOwnBooking(first(req.params.id), user);
+    if (!booking) {
+      return sendError(res, 404, "NOT_FOUND", "Booking not found.");
+    }
+
+    const { payment, redirectUrl } = await initiatePayment(booking, user);
+    return res.json({
+      data: { paymentId: payment._id?.toHexString() ?? null, redirectUrl },
+    });
+  } catch (error) {
+    if (error instanceof PaymentNotAvailableError) {
+      return sendError(res, 409, "PAYMENT_NOT_AVAILABLE", error.message);
+    }
+    if (error instanceof PaymentVerificationError) {
+      return sendError(res, 502, "PAYMENT_PROVIDER_ERROR", error.message);
+    }
+    return next(error);
+  }
+}
+
+export async function ipnHandler(req: Request, res: Response) {
+  const body = req.body as Record<string, unknown>;
+
+  try {
+    await verifyAndProcess({
+      tranId: first(body.tran_id),
+      valId: first(body.val_id),
+      amount: body.amount,
+      currency: body.currency,
+    });
+    return res.status(200).json({ received: true });
+  } catch {
+    return sendError(
+      res,
+      400,
+      "PAYMENT_VERIFICATION_FAILED",
+      "Payment could not be verified."
+    );
+  }
+}
+
+export async function browserCallbackHandler(req: Request, res: Response) {
+  const query = req.query as Record<string, unknown>;
+
+  try {
+    const result = await verifyAndProcess({
+      tranId: first(query.tran_id),
+      valId: first(query.val_id),
+      amount: query.amount,
+      currency: query.currency,
+    });
+    return res.redirect(
+      302,
+      `${webOrigin()}/payments/${result.bookingId}?payment=${result.outcome}`
+    );
+  } catch {
+    return res.redirect(302, `${webOrigin()}/trains?payment=unverified`);
+  }
+}
+
+export default { getAllPayments };

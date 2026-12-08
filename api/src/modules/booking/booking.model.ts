@@ -14,6 +14,12 @@ export const HOLD_MINUTES = 10;
 export interface BookingSeat {
   seatNumber: number;
   passengerName: string;
+  priceMinor: number;
+}
+
+export interface FareSnapshot {
+  amountMinorPerSeat: number;
+  currency: string;
 }
 
 export interface Booking {
@@ -22,6 +28,9 @@ export interface Booking {
   departureId: ObjectId;
   status: BookingStatus;
   seats: BookingSeat[];
+  fareSnapshot: FareSnapshot;
+  totalMinor: number;
+  currency: string;
   expiresAt: Date;
   confirmationEmailSentAt: Date | null;
   createdAt: Date;

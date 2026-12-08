@@ -8,10 +8,10 @@ import {
   type KeyboardEvent,
 } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   AlertTriangle,
   ArrowLeft,
-  ArrowRight,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -29,6 +29,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { createBooking } from "@/lib/api"
 import { offDayLabel, shortDuration, stopLabel } from "@/lib/train-format"
 import type { TrainSearchResult } from "@/lib/trains"
 import { cn } from "@/lib/utils"
@@ -50,13 +51,6 @@ const WEEKDAYS = [
   "Saturday",
 ] as const
 
-const STEPS = [
-  { id: "seats", number: 1, label: "Seats" },
-  { id: "passengers", number: 2, label: "Passengers" },
-  { id: "payment", number: 3, label: "Payment" },
-  { id: "ticket", number: 4, label: "Ticket" },
-] as const
-
 const headerDateFormatter = new Intl.DateTimeFormat("en", {
   weekday: "short",
   day: "numeric",
@@ -76,7 +70,9 @@ const lightInputClassName =
 const lightLabelClassName =
   "text-[13px] font-semibold tracking-[-0.01em] text-rail-950"
 
-type ActiveStep = "seats" | "passengers"
+function formatFareAmount(amountMinor: number, currency: string) {
+  return `${(amountMinor / 100).toFixed(2)} ${currency}`
+}
 
 type BookingFormProps = {
   train: TrainSearchResult
@@ -217,6 +213,7 @@ export function BookingForm({
   defaultFirstPassengerName = "",
   backHref,
 }: BookingFormProps) {
+  const router = useRouter()
   const formId = useId()
   const stops = train.route.stops
   const initialStops = resolveInitialStops(stops, defaultFrom, defaultTo)
@@ -224,7 +221,6 @@ export function BookingForm({
   const todayDate = getTodayUtcDate()
   const initialFirstName = defaultFirstPassengerName.trim()
 
-  const [activeStep, setActiveStep] = useState<ActiveStep>("seats")
   const [travelDate, setTravelDate] = useState(defaultDate)
   const [boardingStation, setBoardingStation] = useState(initialStops.boarding)
   const [destinationStation, setDestinationStation] = useState(
@@ -240,6 +236,8 @@ export function BookingForm({
   const [activeCoachIndex, setActiveCoachIndex] = useState(0)
   const [errors, setErrors] = useState<FormErrors>({})
   const [draft, setDraft] = useState<BookingDraft | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const seatButtonRefs = useRef<Record<number, HTMLButtonElement | null>>({})
 
   const sortedSeats = [...selectedSeats].sort((a, b) => a - b)
@@ -270,9 +268,8 @@ export function BookingForm({
   }
 
   function clearDraft() {
-    if (draft) {
-      setDraft(null)
-    }
+    setDraft(null)
+    setSubmitError(null)
   }
 
   function toggleSeat(seatNumber: number) {
@@ -385,7 +382,6 @@ export function BookingForm({
   }
 
   function handleReset() {
-    setActiveStep("seats")
     setTravelDate(defaultDate)
     setBoardingStation(initialStops.boarding)
     setDestinationStation(initialStops.destination)
@@ -395,19 +391,7 @@ export function BookingForm({
     setActiveCoachIndex(0)
     setErrors({})
     setDraft(null)
-  }
-
-  function handleContinueToPassengers() {
-    if (sortedSeats.length === 0) {
-      setErrors((current) => ({
-        ...current,
-        seats: "Select at least one seat before continuing.",
-      }))
-      return
-    }
-
-    setErrors((current) => ({ ...current, seats: undefined }))
-    setActiveStep("passengers")
+    setSubmitError(null)
   }
 
   function handleSeatKeyDown(
@@ -499,13 +483,8 @@ export function BookingForm({
     return nextErrors
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-
-    if (activeStep === "seats") {
-      handleContinueToPassengers()
-      return
-    }
 
     const nextErrors = validateForm()
     if (
@@ -516,20 +495,38 @@ export function BookingForm({
     ) {
       setErrors(nextErrors)
       setDraft(null)
+      setSubmitError(null)
       return
     }
 
     setErrors({})
+    const passengers = sortedSeats.map((seatNumber, index) => ({
+      seatNumber,
+      passengerName: getPassengerInputValue(seatNumber, index).trim(),
+    }))
+    setSubmitError(null)
+    setSubmitting(true)
+
+    const result = await createBooking({
+      departureId: train.id,
+      seats: passengers,
+    })
+
+    setSubmitting(false)
+
+    if (!result.ok) {
+      setSubmitError(result.message)
+      return
+    }
+
     setDraft({
       travelDate,
       boardingStation: boardingStation || train.route.source,
       destinationStation:
         destinationStation || train.route.destination || train.route.source,
-      passengers: sortedSeats.map((seatNumber, index) => ({
-        seatNumber,
-        passengerName: getPassengerInputValue(seatNumber, index).trim(),
-      })),
+      passengers,
     })
+    router.push(`/payments/${result.booking.id}`)
   }
 
   const selectedCoaches = COACHES.filter((coach) =>
@@ -540,64 +537,6 @@ export function BookingForm({
 
   return (
     <div>
-      <nav
-        aria-label="Booking steps"
-        className="mb-6 flex flex-wrap items-center gap-2 border-b border-rail-100 pb-4"
-      >
-        {STEPS.map((step, index) => {
-          const isCurrent = step.id === activeStep
-          const isCompleted = activeStep === "passengers" && step.id === "seats"
-          const isInteractive = step.id === "seats" || step.id === "passengers"
-
-          return (
-            <div key={step.id} className="flex items-center gap-2">
-              {index > 0 ? (
-                <span className="hidden h-px w-6 bg-rail-200 sm:block" />
-              ) : null}
-              <button
-                type="button"
-                disabled={!isInteractive}
-                onClick={() => {
-                  if (step.id === "seats") {
-                    setActiveStep("seats")
-                  } else if (step.id === "passengers") {
-                    handleContinueToPassengers()
-                  }
-                }}
-                aria-current={isCurrent ? "step" : undefined}
-                className={cn(
-                  "inline-flex items-center gap-2 border-b-2 pb-1.5 text-[12.5px] font-medium transition-colors",
-                  isCurrent
-                    ? "border-rail-950 font-semibold text-rail-950"
-                    : isCompleted
-                      ? "border-transparent text-rail-700 hover:text-rail-950"
-                      : "border-transparent text-slate-400",
-                  !isInteractive && "cursor-default"
-                )}
-              >
-                <span
-                  className={cn(
-                    "grid size-5 place-items-center rounded-full text-[11px] font-semibold tabular-nums",
-                    isCurrent
-                      ? "border border-rail-950 bg-rail-950 text-white"
-                      : isCompleted
-                        ? "border border-rail-600 bg-rail-50 text-rail-700"
-                        : "border border-slate-300 text-slate-400"
-                  )}
-                >
-                  {isCompleted ? (
-                    <Check className="size-3" strokeWidth={2.5} />
-                  ) : (
-                    step.number
-                  )}
-                </span>
-                <span>{step.label}</span>
-              </button>
-            </div>
-          )
-        })}
-      </nav>
-
       <form
         id={formId}
         onSubmit={handleSubmit}
@@ -677,8 +616,7 @@ export function BookingForm({
             </div>
           </section>
 
-          {activeStep === "seats" ? (
-            <>
+          <>
               <section>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-rail-950">
@@ -934,7 +872,6 @@ export function BookingForm({
                 ) : null}
               </section>
             </>
-          ) : (
             <div className="space-y-5">
               <section className="rounded-2xl border border-rail-100 bg-white p-5 shadow-[0_12px_32px_-28px_rgba(7,27,47,0.35)]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -946,14 +883,6 @@ export function BookingForm({
                       Confirm your travel date and stations before reviewing.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveStep("seats")}
-                    className="inline-flex items-center gap-1 text-[12px] font-semibold text-rail-700 hover:text-rail-950"
-                  >
-                    <ArrowLeft className="size-3.5" />
-                    Edit seats
-                  </button>
                 </div>
 
                 <div className="mt-4 grid gap-4 sm:grid-cols-3">
@@ -975,6 +904,7 @@ export function BookingForm({
                         type="date"
                         min={todayDate}
                         value={travelDate}
+                        disabled={Boolean(defaultDate)}
                         onChange={(event) => {
                           clearDraft()
                           setTravelDate(event.target.value)
@@ -987,12 +917,14 @@ export function BookingForm({
                         aria-describedby={
                           errors.travelDate ? `${formId}-date-error` : undefined
                         }
-                        className={cn(
-                          lightInputClassName,
-                          "pl-10 [color-scheme:light]"
-                        )}
+                        className={cn(lightInputClassName, "pl-10 [color-scheme:light]")}
                       />
                     </div>
+                    {defaultDate ? (
+                      <p className="text-[11px] text-slate-500">
+                        Set during search. Go back to results to change it.
+                      </p>
+                    ) : null}
                     {errors.travelDate ? (
                       <p
                         id={`${formId}-date-error`}
@@ -1236,19 +1168,10 @@ export function BookingForm({
                     <p className="text-[13px] font-medium text-rail-950">
                       No seats selected
                     </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setActiveStep("seats")}
-                      className="mt-3 h-9 rounded-lg border-rail-200 bg-white text-[12px] font-semibold text-rail-900 hover:bg-rail-50"
-                    >
-                      Choose seats
-                    </Button>
                   </div>
                 )}
               </section>
             </div>
-          )}
         </div>
 
         <aside className="space-y-4 lg:sticky lg:top-6">
@@ -1340,8 +1263,10 @@ export function BookingForm({
 
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-slate-500">Fare × seats</dt>
-                <dd className="font-medium text-rail-950">
-                  Calculated at checkout
+                <dd className="text-right font-medium text-rail-950">
+                  {train.fare
+                    ? `${formatFareAmount(train.fare.amountMinor, train.fare.currency)} × ${sortedSeats.length}`
+                    : "Fare not set"}
                 </dd>
               </div>
             </dl>
@@ -1352,29 +1277,29 @@ export function BookingForm({
               <span className="text-[13px] font-medium text-slate-600">
                 Total
               </span>
-              <span className="text-[13px] font-semibold text-rail-950">
-                Computed server-side
+              <span
+                className={cn(
+                  "text-[13px] font-semibold",
+                  train.fare ? "text-rail-950" : "text-slate-400"
+                )}
+              >
+                {train.fare
+                  ? formatFareAmount(
+                      train.fare.amountMinor * sortedSeats.length,
+                      train.fare.currency
+                    )
+                  : "Fare not set"}
               </span>
             </div>
 
             <div className="mt-4 space-y-2">
-              {activeStep === "seats" ? (
-                <Button
-                  type="button"
-                  onClick={handleContinueToPassengers}
-                  className="h-11 w-full gap-1.5 rounded-xl bg-rail-950 text-[13.5px] font-semibold text-white hover:bg-rail-800"
-                >
-                  Continue to passengers
-                  <ArrowRight className="size-4" strokeWidth={2} />
-                </Button>
-              ) : (
-                <Button
-                  type="submit"
-                  className="h-11 w-full rounded-xl bg-rail-950 text-[13.5px] font-semibold text-white hover:bg-rail-800"
-                >
-                  Review booking details
-                </Button>
-              )}
+              <Button
+                type="submit"
+                disabled={submitting}
+                className="h-11 w-full rounded-xl bg-rail-950 text-[13.5px] font-semibold text-white hover:bg-rail-800 disabled:opacity-60"
+              >
+                {submitting ? "Saving booking..." : "Save booking"}
+              </Button>
 
               <div className="flex items-center justify-between gap-2 pt-1">
                 {sortedSeats.length > 0 ? (
@@ -1399,6 +1324,12 @@ export function BookingForm({
               </div>
             </div>
 
+            {submitError ? (
+              <p role="alert" className="mt-2 text-[12px] font-medium text-red-600">
+                {submitError}
+              </p>
+            ) : null}
+
             <p className="mt-3 text-[11.5px] leading-relaxed text-slate-500">
               Seats follow passengers: pick seats on the carriage map and
               we&apos;ll prepare a passenger entry for each.
@@ -1417,11 +1348,9 @@ export function BookingForm({
                   strokeWidth={2}
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[14px] font-semibold">
-                    Booking details ready (preview only)
-                  </p>
+                  <p className="text-[14px] font-semibold">Booking saved</p>
                   <p className="mt-0.5 text-[12px] leading-relaxed text-emerald-900/80">
-                    No API request was sent and nothing was saved yet.
+                    Opening the payment page...
                   </p>
 
                   <dl className="mt-3 space-y-1.5 border-t border-emerald-200/80 pt-3 text-[12px]">

@@ -7,7 +7,7 @@ import { ArrowRight } from "lucide-react"
 import { buttonVariants } from "@/components/ui/button"
 import { authClient } from "@/lib/auth-client"
 import { buildAuthHref } from "@/lib/redirect"
-import type { TrainSearchResult } from "@/lib/trains"
+import type { TrainFare, TrainSearchResult } from "@/lib/trains"
 import {
   durationMinutes,
   offDayLabel,
@@ -30,6 +30,14 @@ const SORTS = [
 ] as const
 
 type SortKey = (typeof SORTS)[number]["id"]
+
+function formatFare(fare: TrainFare | null) {
+  if (!fare) {
+    return "Fare not set"
+  }
+
+  return `${(fare.amountMinor / 100).toFixed(2)} ${fare.currency}`
+}
 
 function compareNullableNumber(a: number | null, b: number | null) {
   if (a === null && b === null) {
@@ -244,16 +252,32 @@ export function TrainResults({
                     )}
                   </ul>
 
-                  <Link
-                    href={targetHref}
-                    className={cn(
-                      buttonVariants(),
-                      "h-9 gap-1.5 rounded-lg bg-rail-950 px-4 text-[12px] font-semibold text-white hover:bg-rail-800"
-                    )}
-                  >
-                    Select train
-                    <ArrowRight strokeWidth={2} />
-                  </Link>
+                  <div className="flex items-center gap-3">
+                    <p className="text-right">
+                      <span className="block text-[10px] font-semibold tracking-[0.1em] text-slate-500 uppercase">
+                        Fare / seat
+                      </span>
+                      <span
+                        className={cn(
+                          "text-[14px] font-semibold",
+                          train.fare ? "text-rail-950" : "text-slate-400"
+                        )}
+                      >
+                        {formatFare(train.fare)}
+                      </span>
+                    </p>
+
+                    <Link
+                      href={targetHref}
+                      className={cn(
+                        buttonVariants(),
+                        "h-9 gap-1.5 rounded-lg bg-rail-950 px-4 text-[12px] font-semibold text-white hover:bg-rail-800"
+                      )}
+                    >
+                      Select train
+                      <ArrowRight strokeWidth={2} />
+                    </Link>
+                  </div>
                 </div>
               </article>
             </li>

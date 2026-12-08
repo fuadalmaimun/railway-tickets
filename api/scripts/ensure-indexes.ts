@@ -8,6 +8,9 @@ async function main() {
   const db = client.db(process.env.MONGODB_DB ?? "railwayDB");
   const trains = db.collection("trains");
   const bookings = db.collection("bookings");
+  const routes = db.collection("routes");
+  const fares = db.collection("fares");
+  const payments = db.collection("payments");
 
   await trains.createIndex({ code: 1 }, { unique: true, name: "code_unique" });
   await trains.createIndex({ createdBy: 1 }, { name: "createdBy" });
@@ -26,7 +29,17 @@ async function main() {
     { name: "departureId_status" }
   );
 
-  console.log("Train and booking indexes ensured.");
+  await routes.createIndex(
+    { origin: 1, destination: 1 },
+    { unique: true, name: "origin_destination_unique" }
+  );
+  await fares.createIndex({ routeId: 1 }, { unique: true, name: "routeId_unique" });
+  await payments.createIndex(
+    { providerTxnId: 1 },
+    { unique: true, name: "providerTxnId_unique" }
+  );
+
+  console.log("Catalog, booking and payment indexes ensured.");
 }
 
 main()
